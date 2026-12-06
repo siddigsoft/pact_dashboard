@@ -9,6 +9,20 @@ vi.mock('@/lib/jspdfArabic', async original => ({
 }));
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe('full questionnaire PDF', () => {
+  it('packs ordinary questions onto one page without printing code or technical rules', async () => {
+    const doc = await buildSurveyQuestionnairePdf({ id: 's', title: 'Compact form' }, buildQuestionnaireBlocks([
+      { id: 'name', type: 'text', label: 'Full name', order_index: 0, settings: { variable_name: 'staff_name' } },
+      { id: 'choices', type: 'checkbox', label: 'Activities for ${staff_name}', required: true, order_index: 1,
+        options: Array.from({ length: 40 }, (_, i) => `Activity ${i}`),
+        settings: { relevant: '${staff_name} != null', pattern: '^[A-Z]+$', constraint: '. > 2',
+          conditional_options: [{ option: 'Activity 0', depends_on: 'name', depends_value: 'X' }] } },
+      { id: 'total', type: 'calculate', label: 'Total', order_index: 2, settings: { formula: '${a} + ${b}' } },
+    ]));
+    expect(doc.getNumberOfPages()).toBe(1);
+    const commands = (doc as unknown as { internal: { pages: string[][] } }).internal.pages.flat().join('\n');
+    ['Activities for Full name', 'Activity 39', 'Total'].forEach(value => expect(commands).toContain(value));
+    ['${', 'Relevance expression', 'Option available when', 'Guidance:', 'CHECKBOX', 'CALCULATE', 'saved items', '^[A-Z]'].forEach(value => expect(commands).not.toContain(value));
+  });
   it('generates multiple real PDF pages and retains the final option and question', async () => {
     const blocks = buildQuestionnaireBlocks([
       { id: 'choices', type: 'checkbox', label: 'Select activities', order_index: 0, options: Array.from({ length: 100 }, (_, i) => `Activity ${i}`) },

@@ -35,14 +35,14 @@ describe('complete blank survey questionnaire', () => {
       question('likert', { type: 'likert', settings: { likert_rows: ['First statement', 'Last statement'], likert_cols: Array.from({ length: 15 }, (_, i) => `Column ${i}`) } }),
     ]);
     const html = questionnaireHtml(survey, blocks);
-    ['reusable template', 'Question inside', 'LAST OPTION', 'Last statement', 'Column 14', 'Table - part'].forEach(text => expect(html).toContain(text));
+    ['Repeat for each person or item.', 'Question inside', 'LAST OPTION', 'Last statement', 'Column 14', 'Table - part'].forEach(text => expect(html).toContain(text));
   });
-  it('escapes untrusted content and preserves template placeholders without executing anything', () => {
+  it('escapes untrusted content and replaces coding placeholders without executing anything', () => {
     const html = questionnaireHtml({ ...survey, title: '<script>alert(1)</script>' }, buildQuestionnaireBlocks([question('a', { label: '${name} <img src=x onerror=alert(2)>' })]));
     expect(html).not.toContain('<script>'); expect(html).not.toContain('<img');
-    expect(html).toContain('&lt;img'); expect(html).toContain('${name}');
+    expect(html).toContain('&lt;img'); expect(html).not.toContain('${name}');
   });
-  it('includes legacy conditions, calculated formulas and all special input types', () => {
+  it('retains conditional and calculated questions without printing technical expressions', () => {
     const blocks = buildQuestionnaireBlocks([
       question('trigger', { label: 'Name' }),
       question('conditional', { settings: { skip_logic: { condition_question_id: 'trigger', operator: 'answered' } } }),
@@ -50,9 +50,25 @@ describe('complete blank survey questionnaire', () => {
       ...['text', 'textarea', 'integer', 'number', 'email', 'phone', 'date', 'time', 'datetime', 'gps', 'image', 'file', 'barcode', 'signature', 'acknowledge', 'yesno', 'rating', 'scale', 'note', 'section_header'].map(type => question(type, { type })),
     ]);
     expect(blocks[1].conditions).toEqual(['Show when: Name is answered']);
-    expect(blocks[2].items).toContainEqual({ kind: 'text', text: 'Calculated automatically: ${a} + ${b}' });
+    expect(blocks[2].items).toContainEqual({ kind: 'answer', hint: '', lines: 1 });
+    const html = questionnaireHtml(survey, blocks);
+    expect(html).not.toContain('Show when:');
+    expect(html).not.toContain('${a}');
+    expect(html).not.toContain('Calculated automatically');
     expect(blocks.find(b => b.question.id === 'yesno')?.items.filter(i => i.kind === 'choice')).toHaveLength(2);
     expect(blocks.find(b => b.question.id === 'rating')?.items.filter(i => i.kind === 'choice')).toHaveLength(5);
     expect(blocks).toHaveLength(23);
+  });
+  it('resolves piping labels safely and keeps every option while hiding technical settings', () => {
+    const html = questionnaireHtml(survey, buildQuestionnaireBlocks([
+      question('name', { label: 'Full name', settings: { variable_name: 'name' } }),
+      question('options', { type: 'radio', label: 'Details for ${name}', options: ['First', 'Last ${missing}'],
+        settings: { relevant: '${name} != ""', constraint: 'regex(.)', pattern: '[A-Z]+',
+          conditional_options: [{ option: 'First', depends_on: 'name', depends_value: 'A' }] } }),
+      question('cycle', { label: '${cycle}' }),
+    ]));
+    expect(html).toContain('Details for Full name');
+    expect(html).toContain('First'); expect(html).toContain('Last ________');
+    ['${', 'Relevance expression:', 'Guidance:', 'Option available when:', 'regex(.)', '[A-Z]+', '>radio<'].forEach(value => expect(html).not.toContain(value));
   });
 });
