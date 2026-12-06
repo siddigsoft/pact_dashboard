@@ -45,3 +45,4 @@ attached_assets/
 .ocr-quota-cache.json
 
 .worktrees/
+/generated-artifacts/

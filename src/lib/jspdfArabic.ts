@@ -38,7 +38,8 @@ export async function ensureArabicFont(doc: jsPDF): Promise<boolean> {
 
   if (!inflight) inflight = fetchAmiriBase64();
   const b64 = await inflight;
-  if (!b64) return false;
+  // A transient fetch failure must not poison every later export in this tab.
+  if (!b64) { inflight = null; return false; }
   try {
     doc.addFileToVFS(FONT_FILE, b64);
     doc.addFont(FONT_FILE, FONT_NAME, 'normal');

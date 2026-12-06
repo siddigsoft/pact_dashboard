@@ -8,6 +8,7 @@ import { usePageManageOverride } from '@/hooks/usePageManageOverride';
 import { useToast } from '@/hooks/use-toast';
 import { useAuthorization } from '@/hooks/use-authorization';
 import { ReportExportGate } from '@/components/auth/ReportExportGate';
+import { SurveyQuestionnairePreview } from '@/components/surveys/SurveyQuestionnairePreview';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
 import XLSXStyle from 'xlsx-js-style';
@@ -100,6 +101,7 @@ interface Question {
   id: string;
   survey_id: string;
   type: QuestionType;
+  required: boolean;
   label: string;
   label_ar: string | null;
   description: string | null;
@@ -2317,7 +2319,7 @@ export default function SurveyDetail() {
 
           {/* AI Generate Questions */}
           {canManage && (
-            <div className="flex items-center gap-2 p-3 bg-gradient-to-r from-violet-50 to-indigo-50 rounded-xl border border-violet-100">
+            <div className="flex flex-wrap items-center gap-2 p-3 bg-gradient-to-r from-violet-50 to-indigo-50 rounded-xl border border-violet-100">
               <div className="w-8 h-8 rounded-lg bg-violet-100 flex items-center justify-center shrink-0">
                 <Sparkles className="w-4 h-4 text-violet-600" />
               </div>
@@ -2325,7 +2327,7 @@ export default function SurveyDetail() {
                 <p className="text-xs font-semibold text-violet-800">AI Question Generator</p>
                 <p className="text-[10px] text-violet-500 mt-0.5">Describe your topic and let AI generate survey questions in seconds</p>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex w-full sm:w-auto flex-wrap items-center gap-1.5 shrink-0">
                 <Button size="sm" variant="outline" onClick={() => setAiOpen(true)}
                   className="gap-1.5 text-xs border-violet-200 text-violet-700 hover:bg-violet-100"
                   data-testid="btn-ai-generate">
@@ -2341,6 +2343,7 @@ export default function SurveyDetail() {
                   title="Print form structure">
                   <FileText className="w-3.5 h-3.5" />Print
                 </Button>
+                <SurveyQuestionnairePreview survey={survey} canExport={canExport} viewerId={currentUser?.id} />
               </div>
             </div>
           )}
@@ -7362,7 +7365,7 @@ function QuestionCard({
                     <div className="flex flex-wrap gap-1 pt-0.5">
                       <span className="text-[10px] text-indigo-400 self-center">References:</span>
                       {refs.map((r, i) => {
-                        const found = questions.find(pq => String(pq.settings?.variable_name ?? '') === r);
+                        const found = allQuestions.find(pq => String(pq.settings?.variable_name ?? '') === r);
                         return (
                           <span
                             key={i}
