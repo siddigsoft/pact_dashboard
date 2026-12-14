@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuthorization } from '@/hooks/use-authorization';
 import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import { SurveyQuestionnairePreview } from '@/components/surveys/SurveyQuestionnairePreview';
+import { buildSurveyStatusUpdate, toDatetimeLocalValue } from '@/components/surveys/surveyLifecycleHelpers';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
 import XLSXStyle from 'xlsx-js-style';
@@ -538,13 +539,13 @@ export default function SurveyDetail() {
       const s = (data.settings ?? {}) as Record<string, unknown>;
       setSettingsForm({
         response_limit: s.response_limit != null ? String(s.response_limit) : '',
-        expires_at: s.expires_at ? String(s.expires_at).slice(0, 16) : '',
+        expires_at: toDatetimeLocalValue(s.expires_at),
         allow_multiple: Boolean(s.allow_multiple),
         multi_page: Boolean(s.multi_page),
         show_progress: s.show_progress !== false,
         thank_you_message: String(s.thank_you_message ?? ''),
         thank_you_message_ar: String(s.thank_you_message_ar ?? ''),
-        activate_at: s.activate_at ? String(s.activate_at).slice(0, 16) : '',
+        activate_at: toDatetimeLocalValue(s.activate_at),
         fill_password: String(s.fill_password ?? ''),
         notify_emails: String(s.notify_emails ?? ''),
         is_template: Boolean(s.is_template),
@@ -709,6 +710,7 @@ export default function SurveyDetail() {
       if (error) throw error;
       qc.invalidateQueries({ queryKey: ['survey', id] });
       qc.invalidateQueries({ queryKey: ['surveys'] });
+      qc.invalidateQueries({ queryKey: ['survey-fill-combined'] });
       toast({ title: 'Settings saved' });
     } catch (e: unknown) {
       toast({ title: 'Error', description: (e as Error).message, variant: 'destructive' });
@@ -934,12 +936,22 @@ export default function SurveyDetail() {
 
   const changeStatus = useMutation({
     mutationFn: async (status: SurveyStatus) => {
-      const { error } = await supabase.from('surveys').update({ status, updated_at: new Date().toISOString() }).eq('id', id!);
+      const { patch, clearedExpiredDeadline } = buildSurveyStatusUpdate(status, survey?.settings);
+      const { error } = await supabase.from('surveys').update(patch).eq('id', id!);
       if (error) throw error;
+      return { status, clearedExpiredDeadline };
     },
-    onSuccess: () => {
+    onSuccess: ({ clearedExpiredDeadline }) => {
+      if (clearedExpiredDeadline) {
+        setSettingsForm(s => ({ ...s, expires_at: '' }));
+        toast({
+          title: 'Survey activated',
+          description: 'The past auto-close deadline was cleared so the form can accept responses.',
+        });
+      }
       qc.invalidateQueries({ queryKey: ['survey', id] });
       qc.invalidateQueries({ queryKey: ['surveys'] });
+      qc.invalidateQueries({ queryKey: ['survey-fill-combined'] });
     },
     onError: (e: Error) => toast({ title: 'Error', description: e.message, variant: 'destructive' }),
   });
@@ -4163,9 +4175,22 @@ export default function SurveyDetail() {
 
           {/* Collection Settings */}
           <div className="bg-white rounded-xl border border-slate-200 overflow-hidden">
-            <div className="flex items-center gap-2 px-5 py-3.5 border-b border-slate-100 bg-slate-50/60">
-              <Shield className="w-4 h-4 text-indigo-600" />
-              <h3 className="text-sm font-semibold text-slate-800">Collection Settings</h3>
+            <div className="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-slate-100 bg-slate-50/60">
+              <div className="flex items-center gap-2">
+                <Shield className="w-4 h-4 text-indigo-600" />
+                <h3 className="text-sm font-semibold text-slate-800">Collection Settings</h3>
+              </div>
+              <Button
+                size="sm"
+                onClick={saveSettings}
+                disabled={savingSettings}
+                className="bg-indigo-600 hover:bg-indigo-700 gap-1.5 h-8 text-xs"
+                data-testid="btn-save-collection-settings"
+              >
+                {savingSettings
+                  ? <><Loader2 className="w-3.5 h-3.5 animate-spin" />Saving…</>
+                  : <><Settings className="w-3.5 h-3.5" />Save Settings</>}
+              </Button>
             </div>
             <div className="p-5 space-y-5">
               {/* Response limit */}

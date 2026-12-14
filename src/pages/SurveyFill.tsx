@@ -800,8 +800,9 @@ export default function SurveyFill() {
   const { data: surveyWithQuestions, isLoading: surveyLoading } = useQuery<{ survey: Survey; questions: Question[] }>({
     queryKey: ['survey-fill-combined', id],
     enabled: !!id,
-    staleTime: 5 * 60 * 1000,   // serve cached data for 5 min — instant revisit
+    staleTime: 30 * 1000,       // refresh quickly after admin status/deadline updates
     gcTime:    30 * 60 * 1000,   // keep in memory for 30 min
+    refetchOnMount: 'always',
     queryFn: async () => {
       const col = isUuidParam ? 'id' : 'short_code';
       const { data, error } = await supabase
@@ -1068,7 +1069,7 @@ export default function SurveyFill() {
   const thankYouMsgAr  = surveySettings.thank_you_message_ar as string | null | undefined;
   const expiresAt      = surveySettings.expires_at ? new Date(String(surveySettings.expires_at)) : null;
   const isFull         = responseLimit > 0 && responseCount >= responseLimit;
-  const isExpired      = expiresAt ? new Date() > expiresAt : false;
+  const isExpired      = expiresAt && !Number.isNaN(expiresAt.getTime()) ? new Date() > expiresAt : false;
 
   // Top-level items (moved up for pages computation)
   const topLevelItems = questions
