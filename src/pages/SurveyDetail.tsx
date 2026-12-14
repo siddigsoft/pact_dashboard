@@ -9,6 +9,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuthorization } from '@/hooks/use-authorization';
 import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import { SurveyQuestionnairePreview } from '@/components/surveys/SurveyQuestionnairePreview';
+import { SurveyResponsePrintActions } from '@/components/surveys/SurveyResponsePrintActions';
 import { buildSurveyStatusUpdate, toDatetimeLocalValue } from '@/components/surveys/surveyLifecycleHelpers';
 import { format } from 'date-fns';
 import * as XLSX from 'xlsx';
@@ -2986,6 +2987,13 @@ export default function SurveyDetail() {
                               <PenLine className="w-4 h-4" />
                             </button>
                           )}
+                          <SurveyResponsePrintActions
+                            survey={survey}
+                            questions={questions}
+                            response={r}
+                            canExport={canExport}
+                            compact
+                          />
                           <button
                             onClick={() => setSelectedSubmission(r)}
                             className="p-1.5 rounded-lg hover:bg-indigo-50 text-slate-400 hover:text-indigo-600 transition-colors"
@@ -3086,10 +3094,13 @@ export default function SurveyDetail() {
           {/* Submission detail dialog */}
           {selectedSubmission && (
             <SubmissionDialog
+              survey={survey}
+              allQuestions={questions}
               response={selectedSubmission}
               questions={nonStructural}
               answers={allAnswers.filter(a => a.response_id === selectedSubmission.id)}
               canManage={canManage}
+              canExport={canExport}
               onDelete={() => setDeleteResponseTarget(selectedSubmission)}
               onClose={() => setSelectedSubmission(null)}
             />
@@ -4142,10 +4153,13 @@ export default function SurveyDetail() {
             {/* Submission dialog from map popup click */}
             {selectedSubmission && (
               <SubmissionDialog
+                survey={survey}
+                allQuestions={questions}
                 response={selectedSubmission}
                 questions={nonStructural}
                 answers={allAnswers.filter(a => a.response_id === selectedSubmission.id)}
                 canManage={canManage}
+                canExport={canExport}
                 onDelete={() => setDeleteResponseTarget(selectedSubmission)}
                 onClose={() => setSelectedSubmission(null)}
               />
@@ -7743,12 +7757,15 @@ function QuestionCard({
 
 // ── SubmissionDialog ──────────────────────────────────────────────────────────
 function SubmissionDialog({
-  response, questions, answers: propAnswers, canManage, onDelete, onClose,
+  survey, allQuestions, response, questions, answers: propAnswers, canManage, canExport, onDelete, onClose,
 }: {
+  survey: Survey;
+  allQuestions: Question[];
   response: Response;
   questions: Question[];
   answers: Answer[];
   canManage: boolean;
+  canExport: boolean;
   onDelete: () => void;
   onClose: () => void;
 }) {
@@ -7806,15 +7823,24 @@ function SubmissionDialog({
                 )}
               </div>
             </div>
-            {canManage && (
-              <button
-                onClick={() => { onClose(); onDelete(); }}
-                className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors shrink-0"
-                title="Delete this submission"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 shrink-0 pr-6">
+              <SurveyResponsePrintActions
+                survey={survey}
+                questions={allQuestions}
+                response={response}
+                answers={answers}
+                canExport={canExport}
+              />
+              {canManage && (
+                <button
+                  onClick={() => { onClose(); onDelete(); }}
+                  className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500 transition-colors shrink-0"
+                  title="Delete this submission"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         </DialogHeader>
 
