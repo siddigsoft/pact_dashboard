@@ -54,28 +54,41 @@ function getInitials(name: string | null | undefined): string {
 
 /**
  * Matches a roster entity or submission record to its corresponding ODK submission
- * so we can always display its uploaded Profile Photo (M00) and Documents (K00, K01, N09).
+ * so we ALWAYS use a real submission instanceId (never an entity UUID, which 404s
+ * on ODK Central's /submissions/:instanceId/attachments/:filename endpoint).
  */
 function findLinkedSubmissionDocs(
   rec: ResolvedPersonnelRecord,
   allSubmissions: ResolvedPersonnelRecord[],
 ): Array<OdkSubmissionDocument & { formatted: ReturnType<typeof formatOdkFieldName> }> {
-  const direct = extractSubmissionDocuments([rec]);
-  if (direct.length > 0) {
-    return direct.map(d => ({ ...d, formatted: formatOdkFieldName(d.fieldName) }));
+  // Only trust direct extraction when the record itself is a real submission
+  if (rec.source === 'submission') {
+    const direct = extractSubmissionDocuments([rec]);
+    if (direct.length > 0) {
+      return direct.map(d => ({ ...d, formatted: formatOdkFieldName(d.fieldName) }));
+    }
   }
 
+  // For entity records, extract any filenames present so we can match the exact submission
+  const entityFilenames = new Set(extractSubmissionDocuments([rec]).map(d => d.filename.toLowerCase()));
   const normName = (rec.full_name ?? '').trim().toLowerCase();
   const normPhone = (rec.phone ?? '').replace(/\D/g, '');
-  const matchedSub = allSubmissions.find(sub => {
-    if (sub.id === rec.id || sub.external_id === rec.external_id) return true;
-    if (normPhone && normPhone.length >= 7 && (sub.phone ?? '').replace(/\D/g, '') === normPhone) return true;
-    if (normName && (sub.full_name ?? '').trim().toLowerCase() === normName && sub.resolvedLocalityId === rec.resolvedLocalityId) {
-      return true;
-    }
-    if (normName && (sub.full_name ?? '').trim().toLowerCase() === normName) return true;
-    return false;
-  });
+
+  const matchedSub =
+    (entityFilenames.size > 0
+      ? allSubmissions.find(sub =>
+          extractSubmissionDocuments([sub]).some(d => entityFilenames.has(d.filename.toLowerCase())),
+        )
+      : undefined) ??
+    allSubmissions.find(sub => {
+      if (sub.id === rec.id || sub.external_id === rec.external_id) return true;
+      if (normPhone && normPhone.length >= 7 && (sub.phone ?? '').replace(/\D/g, '') === normPhone) return true;
+      if (normName && (sub.full_name ?? '').trim().toLowerCase() === normName && sub.resolvedLocalityId === rec.resolvedLocalityId) {
+        return true;
+      }
+      if (normName && (sub.full_name ?? '').trim().toLowerCase() === normName) return true;
+      return false;
+    });
 
   if (!matchedSub) return [];
   return extractSubmissionDocuments([matchedSub]).map(d => ({
@@ -112,23 +125,29 @@ function PersonAvatar({
   );
   const [loading, setLoading] = useState(false);
 
+  const photoDocId = photoDoc?.id ?? null;
+  const photoInstanceId = photoDoc?.instanceId ?? null;
+  const photoFilename = photoDoc?.filename ?? null;
+
   useEffect(() => {
-    if (!photoDoc) {
+    if (!photoDocId || !photoInstanceId || !photoFilename) {
       setAsset(null);
+      setLoading(false);
       return;
     }
-    const existing = getCachedOdkAttachment(photoDoc.id);
+    const existing = getCachedOdkAttachment(photoDocId);
     if (existing) {
       setAsset(existing);
+      setLoading(false);
       return;
     }
     let active = true;
     setLoading(true);
     void fetchOdkAttachmentCached({
-      docId: photoDoc.id,
+      docId: photoDocId,
       configSlug,
-      instanceId: photoDoc.instanceId,
-      filename: photoDoc.filename,
+      instanceId: photoInstanceId,
+      filename: photoFilename,
     }).then(({ asset: loaded }) => {
       if (active) {
         setAsset(loaded);
@@ -138,7 +157,7 @@ function PersonAvatar({
     return () => {
       active = false;
     };
-  }, [photoDoc, configSlug]);
+  }, [photoDocId, photoInstanceId, photoFilename, configSlug]);
 
   const dim = size === 'lg' ? 'w-16 h-16 text-lg' : 'w-12 h-12 text-sm';
 
