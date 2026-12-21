@@ -52,6 +52,7 @@ import {
   computeCoverageGaps,
   exportOdkGapReportExcel,
   exportOdkGapReportPdf,
+  invokeOdkSyncFunction,
   type CoverageStatus,
   type LocalityGapRow,
   type OdkPersonnelRecord,
@@ -340,12 +341,13 @@ function OdkDashboardInner({
     if (syncing || publicMode) return;
     setSyncing(true);
     try {
-      const { data, error } = await supabase.functions.invoke('odk-field-team-sync', {
-        body: { action: 'sync', configSlug: config?.slug ?? 'field_team_2027', triggerType: 'manual' },
+      const { data, errorMessage } = await invokeOdkSyncFunction(supabase as any, {
+        action: 'sync',
+        configSlug: config?.slug ?? 'field_team_2027',
+        triggerType: 'manual',
       });
-      if (error) throw error;
-      if (data?.error) {
-        toast({ title: 'ODK Sync Attention Required', description: data.error, variant: 'destructive' });
+      if (errorMessage) {
+        toast({ title: 'ODK Sync Attention Required', description: errorMessage, variant: 'destructive' });
         return;
       }
       toast({
@@ -356,7 +358,7 @@ function OdkDashboardInner({
     } catch (e) {
       toast({
         title: 'ODK Sync Failed',
-        description: (e as Error).message || 'Ensure odk-field-team-sync is deployed in Supabase Edge Functions.',
+        description: (e as Error).message || 'Could not reach the ODK sync Edge Function.',
         variant: 'destructive',
       });
     } finally {
@@ -437,8 +439,8 @@ function OdkDashboardInner({
     <div className="space-y-5">
       {/* Executive Header */}
       <div className="rounded-xl border border-slate-200 bg-gradient-to-r from-[#0F2041] via-[#1D3461] to-[#0f5e59] text-white p-5 shadow-sm">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
+        <div className="flex flex-col gap-3.5">
+          <div className="space-y-1.5 min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15 text-emerald-200">
                 <Radio className={`w-3 h-3 ${realtimeLive ? 'text-emerald-300 animate-pulse' : 'text-slate-300'}`} />
@@ -463,7 +465,7 @@ function OdkDashboardInner({
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/10">
             {!publicMode && (
               <>
                 <Button

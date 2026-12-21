@@ -8,7 +8,7 @@ import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
-import type { OdkSyncConfig, OdkSyncRun } from './odkFieldTeamUtils';
+import { invokeOdkSyncFunction, type OdkSyncConfig, type OdkSyncRun } from './odkFieldTeamUtils';
 
 interface OdkSyncSettingsDialogProps {
   open: boolean;
@@ -110,12 +110,12 @@ export function OdkSyncSettingsDialog({
     setTesting(true);
     setTestMessage(null);
     try {
-      const { data, error } = await supabase.functions.invoke('odk-field-team-sync', {
-        body: { action: 'test', configSlug: config?.slug ?? 'field_team_2027' },
+      const { data, errorMessage } = await invokeOdkSyncFunction(supabase as any, {
+        action: 'test',
+        configSlug: config?.slug ?? 'field_team_2027',
       });
-      if (error) throw error;
-      if (data?.error) {
-        setTestMessage({ ok: false, text: data.error });
+      if (errorMessage) {
+        setTestMessage({ ok: false, text: errorMessage });
         return;
       }
       if (data?.entityListName) setEntityListName(data.entityListName);

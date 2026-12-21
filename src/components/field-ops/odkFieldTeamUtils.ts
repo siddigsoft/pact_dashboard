@@ -814,3 +814,48 @@ export function exportOdkGapReportPdf(
 
   doc.save(`PACT_ODK_Field_Team_Gap_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
+
+// ---------------------------------------------------------------------------
+// Edge Function Invoker (supports canonical odk-field-team-sync + fallback)
+// ---------------------------------------------------------------------------
+
+async function extractEdgeFunctionError(error: any): Promise<string> {
+  try {
+    if (error?.context && typeof error.context.json === 'function') {
+      const payload = await error.context.json();
+      if (payload?.error) return String(payload.error);
+      if (payload?.message) return String(payload.message);
+    }
+  } catch {
+    // Ignore parse errors and fall back to error.message
+  }
+  return String(error?.message || 'Edge Function request failed.');
+}
+
+export async function invokeOdkSyncFunction(
+  supabaseClient: { functions: { invoke: (fn: string, opts: { body: Record<string, unknown> }) => Promise<{ data: any; error: any }> } },
+  body: Record<string, unknown>,
+): Promise<{ data: any; errorMessage: string | null }> {
+  const candidates = ['odk-field-team-sync', 'swift-function'];
+  let lastError = 'Edge Function request failed.';
+
+  for (let i = 0; i < candidates.length; i++) {
+    const fnName = candidates[i];
+    const { data, error } = await supabaseClient.functions.invoke(fnName, { body });
+    if (!error) {
+      if (data?.error) return { data, errorMessage: String(data.error) };
+      return { data, errorMessage: null };
+    }
+    const msg = await extractEdgeFunctionError(error);
+    lastError = msg;
+    const isMissingFn =
+      msg.includes('Failed to send a request to the Edge Function') ||
+      msg.includes('NOT_FOUND') ||
+      msg.includes('Requested function was not found') ||
+      error?.context?.status === 404;
+    if (!isMissingFn || i === candidates.length - 1) {
+      return { data: null, errorMessage: lastError };
+    }
+  }
+  return { data: null, errorMessage: lastError };
+}
