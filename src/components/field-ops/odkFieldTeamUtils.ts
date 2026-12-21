@@ -959,17 +959,23 @@ async function extractEdgeFunctionError(error: any): Promise<string> {
   return String(error?.message || 'Edge Function request failed.');
 }
 
+let preferredOdkEdgeFn: string | null = null;
+
 export async function invokeOdkSyncFunction(
   supabaseClient: { functions: { invoke: (fn: string, opts: { body: Record<string, unknown> }) => Promise<{ data: any; error: any }> } },
   body: Record<string, unknown>,
 ): Promise<{ data: any; errorMessage: string | null }> {
-  const candidates = ['odk-field-team-sync', 'swift-function'];
+  const defaultCandidates = ['odk-field-team-sync', 'swift-function'];
+  const candidates = preferredOdkEdgeFn
+    ? [preferredOdkEdgeFn, ...defaultCandidates.filter(c => c !== preferredOdkEdgeFn)]
+    : defaultCandidates;
   let lastError = 'Edge Function request failed.';
 
   for (let i = 0; i < candidates.length; i++) {
     const fnName = candidates[i];
     const { data, error } = await supabaseClient.functions.invoke(fnName, { body });
     if (!error) {
+      preferredOdkEdgeFn = fnName;
       if (data?.error) return { data, errorMessage: String(data.error) };
       return { data, errorMessage: null };
     }

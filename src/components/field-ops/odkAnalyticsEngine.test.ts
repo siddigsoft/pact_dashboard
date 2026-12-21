@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { computeCoverageGaps, resolvePersonnelRecord, type OdkPersonnelRecord } from './odkFieldTeamUtils';
-import { computeBiAnalytics, evaluateRecordReadiness, filterRecordsByDateAndType } from './odkAnalyticsEngine';
+import { computeBiAnalytics, evaluateRecordReadiness, filterRecordsByDateAndType, sliceCoverageAnalysis } from './odkAnalyticsEngine';
+import { flattenOdkRecordForDisplay, formatOdkFieldName } from './odkFormFieldLabels';
 
 const makeRec = (overrides: Partial<OdkPersonnelRecord> = {}): OdkPersonnelRecord => ({
   id: 'r1',
@@ -89,5 +90,46 @@ describe('ODK BI Analytics Engine', () => {
     expect(filterRecordsByDateAndType([recentNew, oldUpdate], 'today', 'all', now)).toHaveLength(1);
     expect(filterRecordsByDateAndType([recentNew, oldUpdate], 'all', 'update', now)).toHaveLength(1);
     expect(filterRecordsByDateAndType([recentNew, oldUpdate], '7d', 'update', now)).toHaveLength(0);
+  });
+
+  it('slices coverage analysis and BI metrics cleanly when cross-filtering by Area Office or State', () => {
+    const recKhartoum = makeRec({ id: 'k1', state_raw: 'Al Gezira', locality_raw: 'Al Kamlin' });
+    const recKassala = makeRec({ id: 'ks1', state_raw: 'Kassala', locality_raw: 'Kassala' });
+    const customHubs = [
+      { id: 'khartoum-ao', name: 'Khartoum AO', color: '#2563eb', states: ['gezira', 'khartoum'] },
+      { id: 'kassala-ao', name: 'Kassala AO', color: '#059669', states: ['kassala'] },
+    ];
+    const full = computeCoverageGaps([recKhartoum, recKassala], [], {
+      customHubs,
+      stateTargets: { gezira: 10, kassala: 5 },
+    });
+
+    const slicedAo = sliceCoverageAnalysis(full, 'kassala-ao', '__all__');
+    expect(slicedAo.totals.totalPersonnel).toBe(1);
+    expect(slicedAo.totals.totalTarget).toBe(5);
+    expect(slicedAo.totals.totalShortfall).toBe(4);
+    expect(slicedAo.totals.totalHubs).toBe(1);
+    expect(slicedAo.totals.totalStates).toBe(1);
+    expect(slicedAo.states[0].stateId).toBe('kassala');
+
+    const scopedBi = computeBiAnalytics(slicedAo, slicedAo.resolvedRecords, customHubs);
+    expect(scopedBi.rankedStateGaps).toHaveLength(1);
+    expect(scopedBi.rankedStateGaps[0].stateId).toBe('kassala');
+    expect(scopedBi.readiness.readyCount).toBe(1);
+  });
+
+  it('maps raw ODK field codes to human-readable form labels and grouped sections', () => {
+    expect(formatOdkFieldName('SECTION_K.K00').fieldLabel).toBe('National ID / Passport (Front)');
+    expect(formatOdkFieldName('SECTION_K.K01').fieldLabel).toBe('National ID / Passport (Back)');
+    expect(formatOdkFieldName('SECTION_M.M00').fieldLabel).toBe('Passport / Profile Photo');
+    expect(formatOdkFieldName('SECTION_N.N09_hand_signature').fieldLabel).toBe('Handwritten Signature');
+
+    const sections = flattenOdkRecordForDisplay({
+      SECTION_B: { B00: 'Ahmed Ali', B05_label: 'Al Gezira' },
+      SECTION_N: { N03: 'OK', N09_hand_signature: 'sig.jpg' },
+    });
+    expect(sections.map(s => s.sectionTitle)).toEqual(['Personal & Location Details', 'Declarations & Signature']);
+    expect(sections[0].entries[0]).toEqual({ label: 'Full Name', value: 'Ahmed Ali' });
+    expect(sections[1].entries[0]).toEqual({ label: 'PSEA Policy Declaration', value: 'Confirmed' });
   });
 });

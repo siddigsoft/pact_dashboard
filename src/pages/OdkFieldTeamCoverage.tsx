@@ -56,6 +56,7 @@ import {
 import {
   computeBiAnalytics,
   filterRecordsByDateAndType,
+  sliceCoverageAnalysis,
   type DateRangePreset,
   type SubmissionTypeFilter,
 } from '@/components/field-ops/odkAnalyticsEngine';
@@ -66,6 +67,21 @@ import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetCon
 import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
 import { AoLeaderboardStrip, OdkExecutiveAnalyticsPanel } from '@/components/field-ops/OdkExecutiveAnalyticsPanel';
 import { OdkReadinessQualityPanel } from '@/components/field-ops/OdkReadinessQualityPanel';
+import { flattenOdkRecordForDisplay } from '@/components/field-ops/odkFormFieldLabels';
+import {
+  exportAnalyticsTabExcel,
+  exportAnalyticsTabPdf,
+  exportDirectoryTabExcel,
+  exportDirectoryTabPdf,
+  exportDocumentsTabExcel,
+  exportDocumentsTabPdf,
+  exportMatrixTabExcel,
+  exportMatrixTabPdf,
+  exportOverviewTabExcel,
+  exportOverviewTabPdf,
+  exportReadinessTabExcel,
+  exportReadinessTabPdf,
+} from '@/components/field-ops/odkTabExports';
 
 type SubView = 'overview' | 'analytics' | 'readiness' | 'matrix' | 'roster' | 'submissions' | 'documents';
 
@@ -134,6 +150,8 @@ function OdkDashboardInner({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [exportingExcel, setExportingExcel] = useState(false);
+  const [exportingTabExcel, setExportingTabExcel] = useState(false);
+  const [mapLocalityFilter, setMapLocalityFilter] = useState<'all' | 'active' | 'gaps'>('all');
   const [realtimeLive, setRealtimeLive] = useState(false);
 
   const configQuery = useQuery<{ config: OdkSyncConfig | null; migrationPending: boolean }>({
@@ -151,7 +169,8 @@ function OdkDashboardInner({
       return { config: (data as unknown as OdkSyncConfig) ?? null, migrationPending: false };
     },
     staleTime: 30_000,
-    retry: false,
+    retry: 2,
+    refetchOnWindowFocus: true,
   });
 
   const config = configQuery.data?.config ?? null;
@@ -314,16 +333,14 @@ function OdkDashboardInner({
     [filteredSubmissionsRaw, targets, effectiveHubs, stateTargetsMap],
   );
 
-  // Slice records by Hub/State cross-filter for map & documents
-  const crossFilteredMapRecords = useMemo(
-    () =>
-      analysis.resolvedRecords.filter(r => {
-        if (hubFilter !== '__all__' && r.resolvedHubId !== hubFilter) return false;
-        if (stateFilter !== '__all__' && r.resolvedStateId !== stateFilter) return false;
-        return true;
-      }),
-    [analysis.resolvedRecords, hubFilter, stateFilter],
+  // Slice coverage analysis + BI analytics by Area Office / State cross-filter
+  const scopedAnalysis = useMemo(
+    () => sliceCoverageAnalysis(analysis, hubFilter, stateFilter),
+    [analysis, hubFilter, stateFilter],
   );
+
+  // Slice records by Hub/State cross-filter for map & documents
+  const crossFilteredMapRecords = scopedAnalysis.resolvedRecords;
 
   const crossFilteredSubmissions = useMemo(
     () =>
@@ -335,9 +352,19 @@ function OdkDashboardInner({
     [submissionAnalysis.resolvedRecords, hubFilter, stateFilter],
   );
 
-  const bi = useMemo(
+  // Global BI keeps all Area Office leaderboard cards visible for one-click cross-filtering
+  const globalBi = useMemo(
     () => computeBiAnalytics(analysis, submissionAnalysis.resolvedRecords, effectiveHubs),
     [analysis, submissionAnalysis.resolvedRecords, effectiveHubs],
+  );
+
+  // Scoped BI drives KPI cards, charts, readiness funnel, and data quality for the active AO/State
+  const bi = useMemo(
+    () =>
+      hubFilter === '__all__' && stateFilter === '__all__'
+        ? globalBi
+        : computeBiAnalytics(scopedAnalysis, crossFilteredSubmissions, effectiveHubs),
+    [hubFilter, stateFilter, globalBi, scopedAnalysis, crossFilteredSubmissions, effectiveHubs],
   );
 
   const documentCount = useMemo(
@@ -404,11 +431,73 @@ function OdkDashboardInner({
   const handleExportExcel = async () => {
     setExportingExcel(true);
     try {
-      await exportOdkGapReportExcel(analysis, config?.display_name ?? 'PACT ODK Live Dashboard');
+      await exportOdkGapReportExcel(scopedAnalysis, config?.display_name ?? 'PACT ODK Live Dashboard');
     } catch (e) {
       toast({ title: 'Excel export failed', description: (e as Error).message, variant: 'destructive' });
     } finally {
       setExportingExcel(false);
+    }
+  };
+
+  const tabDisplayNames: Record<SubView, string> = {
+    overview: 'Overview & Map',
+    analytics: 'Deep Analytics',
+    readiness: 'Readiness & Quality',
+    matrix: 'Hub & State Matrix',
+    roster: 'Personnel',
+    submissions: 'Submissions',
+    documents: 'Documents',
+  };
+
+  const activeHubLabel = hubFilter !== '__all__' ? effectiveHubs.find(h => h.id === hubFilter)?.name ?? hubFilter : null;
+  const activeStateLabel = stateFilter !== '__all__' ? sudanStates.find(s => s.id === stateFilter)?.name ?? stateFilter : null;
+
+  const exportScopeLabel = [
+    activeHubLabel ?? 'All Area Offices',
+    activeStateLabel ?? null,
+    dateRange !== 'all' ? dateRange.toUpperCase() : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const handleTabExportExcel = async () => {
+    setExportingTabExcel(true);
+    try {
+      const title = config?.display_name ?? 'PACT ODK Live Dashboard';
+      if (subView === 'overview') {
+        await exportOverviewTabExcel(scopedAnalysis, title);
+      } else if (subView === 'analytics') {
+        await exportAnalyticsTabExcel(bi, scopedAnalysis, exportScopeLabel);
+      } else if (subView === 'readiness') {
+        await exportReadinessTabExcel(bi, crossFilteredSubmissions, exportScopeLabel);
+      } else if (subView === 'matrix') {
+        await exportMatrixTabExcel(filteredHubs, exportScopeLabel);
+      } else if (subView === 'roster' || subView === 'submissions') {
+        await exportDirectoryTabExcel(filteredDirectory, bi, subView, publicMode);
+      } else if (subView === 'documents') {
+        await exportDocumentsTabExcel(extractSubmissionDocuments(crossFilteredSubmissions), exportScopeLabel);
+      }
+    } catch (e) {
+      toast({ title: 'Tab Excel export failed', description: (e as Error).message, variant: 'destructive' });
+    } finally {
+      setExportingTabExcel(false);
+    }
+  };
+
+  const handleTabExportPdf = () => {
+    const title = config?.display_name ?? 'PACT ODK Live Dashboard';
+    if (subView === 'overview') {
+      exportOverviewTabPdf(scopedAnalysis, title);
+    } else if (subView === 'analytics') {
+      exportAnalyticsTabPdf(bi, scopedAnalysis, exportScopeLabel);
+    } else if (subView === 'readiness') {
+      exportReadinessTabPdf(bi, exportScopeLabel);
+    } else if (subView === 'matrix') {
+      exportMatrixTabPdf(filteredHubs, exportScopeLabel);
+    } else if (subView === 'roster' || subView === 'submissions') {
+      exportDirectoryTabPdf(filteredDirectory, bi, subView, exportScopeLabel);
+    } else if (subView === 'documents') {
+      exportDocumentsTabPdf(extractSubmissionDocuments(crossFilteredSubmissions), exportScopeLabel);
     }
   };
 
@@ -457,20 +546,20 @@ function OdkDashboardInner({
 
   const activeMapState = useMemo(() => {
     if (stateFilter !== '__all__') {
-      const s = analysis.states.find(st => st.stateId === stateFilter);
+      const s = scopedAnalysis.states.find(st => st.stateId === stateFilter);
       if (s) return s;
     }
     if (selectedMapStateId) {
-      const s = analysis.states.find(st => st.stateId === selectedMapStateId);
+      const s = scopedAnalysis.states.find(st => st.stateId === selectedMapStateId);
       if (s) return s;
     }
-    return analysis.states.find(s => s.actualTotal > 0) ?? analysis.states[0] ?? null;
-  }, [analysis.states, selectedMapStateId, stateFilter]);
+    return scopedAnalysis.states.find(s => s.actualTotal > 0) ?? scopedAnalysis.states[0] ?? null;
+  }, [scopedAnalysis.states, selectedMapStateId, stateFilter]);
 
   const targetProgressPct =
-    analysis.totals.totalTarget > 0
-      ? Math.min(100, Math.round((analysis.totals.totalPersonnel / analysis.totals.totalTarget) * 100))
-      : analysis.totals.overallCoveragePct;
+    scopedAnalysis.totals.totalTarget > 0
+      ? Math.min(100, Math.round((scopedAnalysis.totals.totalPersonnel / scopedAnalysis.totals.totalTarget) * 100))
+      : scopedAnalysis.totals.overallCoveragePct;
 
   return (
     <div className="space-y-5">
@@ -581,7 +670,7 @@ function OdkDashboardInner({
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => exportOdkGapReportPdf(analysis, config?.display_name)}
+              onClick={() => exportOdkGapReportPdf(scopedAnalysis, config?.display_name)}
               className="bg-white text-slate-900 hover:bg-slate-100 gap-1.5 h-8 text-xs"
             >
               <Download className="w-3.5 h-3.5 text-indigo-700" />
@@ -591,7 +680,31 @@ function OdkDashboardInner({
         </div>
       </div>
 
-      {/* Setup Banner */}
+      {/* Setup / Connection Banners */}
+      {configQuery.isLoading && (
+        <div className="rounded-xl border border-slate-200 bg-white p-6 flex items-center justify-center gap-2.5 text-xs font-medium text-slate-600 shadow-sm">
+          <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
+          Loading live ODK Area Offices, targets, and submissions…
+        </div>
+      )}
+
+      {configQuery.isError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-rose-900">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">Could not load saved ODK configuration</p>
+              <p className="text-rose-700 mt-0.5">
+                {(configQuery.error as Error)?.message || 'Temporary connection error while fetching Area Offices and submissions.'}
+              </p>
+            </div>
+          </div>
+          <Button type="button" size="sm" variant="outline" onClick={() => void configQuery.refetch()} className="h-8 text-xs bg-white">
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />Retry
+          </Button>
+        </div>
+      )}
+
       {migrationPending && !publicMode && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
@@ -599,6 +712,29 @@ function OdkDashboardInner({
             <p className="font-semibold text-sm">Supabase Migration Required</p>
             <p>Run supabase/migrations/20261220_odk_field_team_sync.sql and supabase/migrations/20261221_odk_hubs_and_attachments.sql in Supabase Studio.</p>
           </div>
+        </div>
+      )}
+
+      {/* Active Cross-Filter Banner */}
+      {(activeHubLabel || activeStateLabel) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0F2041]/20 bg-[#0F2041]/5 px-4 py-2 text-xs text-[#0F2041]">
+          <div className="flex flex-wrap items-center gap-2 font-medium">
+            <span className="font-bold uppercase tracking-wider text-[10px] px-2 py-0.5 rounded-full bg-[#0F2041] text-white">
+              Cross-Filter Active
+            </span>
+            {activeHubLabel && <span>Area Office: <strong>{activeHubLabel}</strong></span>}
+            {activeStateLabel && <span>· State: <strong>{activeStateLabel}</strong></span>}
+            <span className="text-slate-500">
+              (Showing {scopedAnalysis.totals.totalPersonnel} personnel across {scopedAnalysis.totals.totalStates} {scopedAnalysis.totals.totalStates === 1 ? 'state' : 'states'})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setHubFilter('__all__'); setStateFilter('__all__'); }}
+            className="inline-flex items-center gap-1 font-semibold text-[#0F2041] hover:underline"
+          >
+            <X className="w-3.5 h-3.5" />Show All Area Offices
+          </button>
         </div>
       )}
 
@@ -610,17 +746,17 @@ function OdkDashboardInner({
             <Users className="w-4 h-4 text-teal-600" />
           </div>
           <div className="flex items-baseline justify-between gap-2 mt-1.5">
-            <p className="text-2xl font-bold text-slate-900">{analysis.totals.totalPersonnel.toLocaleString()}</p>
+            <p className="text-2xl font-bold text-slate-900">{scopedAnalysis.totals.totalPersonnel.toLocaleString()}</p>
             <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
               +{bi.velocity.submittedLast7d} / 7d
             </span>
           </div>
           <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden">
-            <div className="h-full rounded-full bg-teal-600" style={{ width: `${Math.max(analysis.totals.totalPersonnel > 0 ? 6 : 0, targetProgressPct)}%` }} />
+            <div className="h-full rounded-full bg-teal-600" style={{ width: `${Math.max(scopedAnalysis.totals.totalPersonnel > 0 ? 6 : 0, targetProgressPct)}%` }} />
           </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            {analysis.totals.totalTarget > 0
-              ? `${targetProgressPct}% of ${analysis.totals.totalTarget.toLocaleString()} target`
+            {scopedAnalysis.totals.totalTarget > 0
+              ? `${targetProgressPct}% of ${scopedAnalysis.totals.totalTarget.toLocaleString()} target`
               : `Today: ${bi.velocity.submittedToday} · Avg ${bi.velocity.dailyAvg7d}/day`}
           </p>
         </div>
@@ -649,10 +785,10 @@ function OdkDashboardInner({
             <Building2 className="w-4 h-4 text-indigo-600" />
           </div>
           <p className="text-2xl font-bold text-slate-900 mt-1.5">
-            {analysis.totals.hubsWithTeam}/{analysis.totals.totalHubs} <span className="text-sm font-medium text-slate-400">AOs</span>
+            {scopedAnalysis.totals.hubsWithTeam}/{scopedAnalysis.totals.totalHubs} <span className="text-sm font-medium text-slate-400">AOs</span>
           </p>
           <p className="text-[11px] text-slate-500 mt-2">
-            {analysis.totals.statesWithTeam} of {analysis.totals.totalStates} states · {analysis.totals.overallCoveragePct}% localities
+            {scopedAnalysis.totals.statesWithTeam} of {scopedAnalysis.totals.totalStates} states · {scopedAnalysis.totals.overallCoveragePct}% coverage
           </p>
         </div>
 
@@ -665,7 +801,7 @@ function OdkDashboardInner({
             <span>Critical Gaps (0 Staff)</span>
             <AlertTriangle className="w-4 h-4 text-red-600" />
           </div>
-          <p className="text-2xl font-bold text-red-700 mt-1.5">{analysis.totals.criticalGapLocalities}</p>
+          <p className="text-2xl font-bold text-red-700 mt-1.5">{scopedAnalysis.totals.criticalGapLocalities}</p>
           <p className="text-[11px] text-red-600 mt-2">Localities with zero team · Inspect</p>
         </button>
 
@@ -678,12 +814,12 @@ function OdkDashboardInner({
             <span>Target Shortfall</span>
             <Target className="w-4 h-4 text-amber-600" />
           </div>
-          <p className="text-2xl font-bold text-amber-800 mt-1.5">{analysis.totals.totalShortfall.toLocaleString()}</p>
+          <p className="text-2xl font-bold text-amber-800 mt-1.5">{scopedAnalysis.totals.totalShortfall.toLocaleString()}</p>
           <p className="text-[11px] text-amber-700 mt-2">
             {bi.velocity.projectedDaysToTarget !== null
               ? `Est. ${bi.velocity.projectedDaysToTarget}d at current pace`
-              : analysis.totals.totalTarget > 0
-                ? `Against ${analysis.totals.totalTarget.toLocaleString()} target`
+              : scopedAnalysis.totals.totalTarget > 0
+                ? `Against ${scopedAnalysis.totals.totalTarget.toLocaleString()} target`
                 : 'Set State Targets in Hubs & Targets'}
           </p>
         </button>
@@ -698,8 +834,8 @@ function OdkDashboardInner({
               { id: 'analytics' as const, label: 'Deep Analytics', icon: TrendingUp },
               { id: 'readiness' as const, label: `Readiness & Quality${bi.dataQuality.totalFlags > 0 ? ` (${bi.dataQuality.totalFlags})` : ''}`, icon: ShieldCheck },
               { id: 'matrix' as const, label: 'Hub & State Matrix', icon: BarChart3 },
-              { id: 'roster' as const, label: `Personnel (${filteredPrimary.length})`, icon: Users },
-              { id: 'submissions' as const, label: `Submissions (${filteredSubmissionsRaw.length})`, icon: FileText },
+              { id: 'roster' as const, label: `Personnel (${scopedAnalysis.resolvedRecords.length})`, icon: Users },
+              { id: 'submissions' as const, label: `Submissions (${crossFilteredSubmissions.length})`, icon: FileText },
               { id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen },
             ].map(t => {
               const Icon = t.icon;
@@ -718,6 +854,38 @@ function OdkDashboardInner({
                 </button>
               );
             })}
+          </div>
+
+          {/* Context-Aware Tab Export Buttons (matching header Excel / PDF style) */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="hidden xl:inline text-[11px] font-medium text-slate-400 mr-0.5">
+              Export {tabDisplayNames[subView]}:
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={exportingTabExcel}
+              onClick={() => void handleTabExportExcel()}
+              title={`Export ${tabDisplayNames[subView]} as Excel`}
+              className="bg-white text-slate-900 border border-slate-200 hover:bg-slate-50 shadow-sm gap-1.5 h-8 text-xs font-semibold"
+              data-testid="btn-odk-tab-export-excel"
+            >
+              {exportingTabExcel ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />}
+              Excel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={handleTabExportPdf}
+              title={`Export ${tabDisplayNames[subView]} as PDF`}
+              className="bg-white text-slate-900 border border-slate-200 hover:bg-slate-50 shadow-sm gap-1.5 h-8 text-xs font-semibold"
+              data-testid="btn-odk-tab-export-pdf"
+            >
+              <Download className="w-3.5 h-3.5 text-indigo-700" />
+              PDF
+            </Button>
           </div>
         </div>
 
@@ -813,10 +981,11 @@ function OdkDashboardInner({
       </div>
 
       {/* VIEW 1: Executive Overview + Live Street-Level Map */}
-      {subView === 'overview' && (
+      {subView === 'overview' && !configQuery.isLoading && (
         <div className="space-y-5">
           <AoLeaderboardStrip
             bi={bi}
+            leaderboard={globalBi.aoLeaderboard}
             activeHubFilter={hubFilter}
             onSelectHub={h => { setHubFilter(h); setStateFilter('__all__'); }}
           />
@@ -824,49 +993,116 @@ function OdkDashboardInner({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2">
               <OdkCoverageMap
-                states={analysis.states}
+                states={scopedAnalysis.states}
                 records={crossFilteredMapRecords}
                 customHubs={effectiveHubs}
+                activeHubFilter={hubFilter}
                 selectedStateId={activeMapState?.stateId ?? null}
                 onSelectState={stId => { setSelectedMapStateId(stId); }}
+                onSelectHub={h => { setHubFilter(h); setStateFilter('__all__'); }}
+                onInspectRecord={setSelectedRecord}
               />
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col max-h-[560px] shadow-sm">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col max-h-[600px] shadow-sm">
+              {/* Quick State Switcher Pills inside the current AO / view */}
+              {scopedAnalysis.states.length > 1 && (
+                <div className="flex items-center gap-1 overflow-x-auto pb-2.5 mb-2.5 border-b border-slate-100">
+                  {scopedAnalysis.states.map(st => {
+                    const isSel = activeMapState?.stateId === st.stateId;
+                    return (
+                      <button
+                        key={st.stateId}
+                        type="button"
+                        onClick={() => setSelectedMapStateId(st.stateId)}
+                        className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors ${
+                          isSel
+                            ? 'bg-[#0F2041] text-white'
+                            : st.actualTotal > 0
+                              ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }`}
+                      >
+                        {st.stateName} ({st.actualTotal})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {activeMapState ? (
                 <>
-                  <div className="pb-3 border-b border-slate-100">
-                    <p className="text-[11px] uppercase tracking-wider text-teal-700 font-semibold">{activeMapState.hubName}</p>
-                    <h3 className="text-base font-bold text-slate-900 mt-0.5">{activeMapState.stateName}</h3>
-                    <div className="flex flex-wrap gap-3 mt-2 text-xs text-slate-600">
+                  <div className="pb-3 border-b border-slate-100 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] uppercase tracking-wider text-teal-700 font-semibold">{activeMapState.hubName}</p>
+                        <h3 className="text-base font-bold text-slate-900 mt-0.5">{activeMapState.stateName}</h3>
+                      </div>
+                      <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                        {activeMapState.coveragePct}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-teal-600 transition-all"
+                        style={{ width: `${Math.min(100, Math.max(activeMapState.actualTotal > 0 ? 6 : 0, activeMapState.coveragePct))}%` }}
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-3 text-xs text-slate-600">
                       <span>Active: <strong className="text-slate-900">{activeMapState.actualTotal}</strong></span>
                       <span>Target: <strong className="text-slate-900">{activeMapState.targetTotal}</strong></span>
                       <span className="text-red-600 font-semibold">
-                        0-Staff Gaps: {activeMapState.criticalGapLocalities}/{activeMapState.totalLocalities}
+                        0-Staff: {activeMapState.criticalGapLocalities}/{activeMapState.totalLocalities}
                       </span>
+                    </div>
+
+                    {/* Locality Quick Filter */}
+                    <div className="flex items-center gap-1 pt-1">
+                      {([
+                        { id: 'all', label: `All (${activeMapState.localities.length})` },
+                        { id: 'active', label: `Staffed (${activeMapState.localities.filter(l => l.actualTotal > 0).length})` },
+                        { id: 'gaps', label: `0-Staff (${activeMapState.criticalGapLocalities})` },
+                      ] as const).map(f => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setMapLocalityFilter(f.id)}
+                          className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors ${
+                            mapLocalityFilter === f.id ? 'bg-[#0F2041] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {f.label}
+                        </button>
+                      ))}
                     </div>
                   </div>
                   <div className="flex-1 overflow-y-auto divide-y divide-slate-100 mt-2">
-                    {activeMapState.localities.map(loc => {
-                      const lb = STATUS_BADGE[loc.status];
-                      return (
-                        <button
-                          key={loc.localityId}
-                          type="button"
-                          onClick={() => setSelectedLocality(loc)}
-                          className="w-full py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 px-1.5 rounded text-left"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-slate-800 truncate">{loc.localityName}</p>
-                            <p className="text-[11px] text-slate-400">
-                              Active: {loc.actualTotal}{loc.targetTotal > 0 ? ` / Target ${loc.targetTotal}` : ''}
-                            </p>
-                          </div>
-                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${lb.cls}`}>
-                            {lb.label}
-                          </span>
-                        </button>
-                      );
-                    })}
+                    {activeMapState.localities
+                      .filter(loc => {
+                        if (mapLocalityFilter === 'active') return loc.actualTotal > 0;
+                        if (mapLocalityFilter === 'gaps') return loc.actualTotal === 0;
+                        return true;
+                      })
+                      .map(loc => {
+                        const lb = STATUS_BADGE[loc.status];
+                        return (
+                          <button
+                            key={loc.localityId}
+                            type="button"
+                            onClick={() => setSelectedLocality(loc)}
+                            className="w-full py-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 px-1.5 rounded text-left"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-800 truncate">{loc.localityName}</p>
+                              <p className="text-[11px] text-slate-400">
+                                Active: {loc.actualTotal}{loc.targetTotal > 0 ? ` / Target ${loc.targetTotal}` : ''}
+                              </p>
+                            </div>
+                            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border shrink-0 ${lb.cls}`}>
+                              {lb.label}
+                            </span>
+                          </button>
+                        );
+                      })}
                   </div>
                 </>
               ) : (
@@ -881,7 +1117,8 @@ function OdkDashboardInner({
       {subView === 'analytics' && (
         <OdkExecutiveAnalyticsPanel
           bi={bi}
-          analysis={analysis}
+          analysis={scopedAnalysis}
+          leaderboard={globalBi.aoLeaderboard}
           activeHubFilter={hubFilter}
           activeStateFilter={stateFilter}
           onSelectHub={h => { setHubFilter(h); setStateFilter('__all__'); }}
@@ -1156,17 +1393,22 @@ function OdkDashboardInner({
                 {selectedRecord.resolvedHubName} · {selectedRecord.resolvedStateName} · {selectedRecord.resolvedLocalityName}
               </DialogDescription>
             </DialogHeader>
-            <div className="border border-slate-200 rounded-lg divide-y divide-slate-100 text-xs">
-              {Object.entries(selectedRecord.raw_data ?? {})
-                .filter(([k]) => !k.startsWith('@odata') && k !== '__system')
-                .map(([key, val]) => (
-                  <div key={key} className="grid grid-cols-3 gap-3 px-3 py-2">
-                    <span className="font-medium text-slate-500 break-all">{key}</span>
-                    <span className="col-span-2 text-slate-800 break-words">
-                      {val == null ? '—' : typeof val === 'object' ? JSON.stringify(val) : String(val)}
-                    </span>
+            <div className="space-y-3">
+              {flattenOdkRecordForDisplay(selectedRecord.raw_data).map(section => (
+                <div key={section.sectionTitle} className="border border-slate-200 rounded-lg overflow-hidden">
+                  <div className="bg-slate-50 px-3 py-1.5 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    {section.sectionTitle}
                   </div>
-                ))}
+                  <div className="divide-y divide-slate-100 text-xs">
+                    {section.entries.map((entry, idx) => (
+                      <div key={`${entry.label}-${idx}`} className="grid grid-cols-3 gap-3 px-3 py-2">
+                        <span className="font-medium text-slate-500">{entry.label}</span>
+                        <span className="col-span-2 text-slate-800 break-words">{entry.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           </DialogContent>
         </Dialog>

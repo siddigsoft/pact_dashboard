@@ -15,12 +15,13 @@ import {
   Pie,
 } from 'recharts';
 import { Award, Languages, TrendingUp, AlertCircle, Building2, CheckCircle2 } from 'lucide-react';
-import type { OdkBiAnalytics } from './odkAnalyticsEngine';
+import type { AoLeaderboardRow, OdkBiAnalytics } from './odkAnalyticsEngine';
 import type { CoverageGapAnalysis } from './odkFieldTeamUtils';
 
 interface OdkExecutiveAnalyticsPanelProps {
   bi: OdkBiAnalytics;
   analysis: CoverageGapAnalysis;
+  leaderboard?: AoLeaderboardRow[];
   activeHubFilter: string;
   activeStateFilter: string;
   onSelectHub: (hubId: string) => void;
@@ -31,17 +32,21 @@ const PIE_COLORS = ['#7c3aed', '#2563eb', '#059669', '#ea580c'];
 
 export function AoLeaderboardStrip({
   bi,
+  leaderboard,
   activeHubFilter,
   onSelectHub,
 }: {
   bi: OdkBiAnalytics;
+  leaderboard?: AoLeaderboardRow[];
   activeHubFilter: string;
   onSelectHub: (hubId: string) => void;
 }) {
+  const rows = leaderboard ?? bi.aoLeaderboard;
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-      {bi.aoLeaderboard.map(ao => {
+      {rows.map(ao => {
         const selected = activeHubFilter === ao.hubId;
+        const dimmed = activeHubFilter !== '__all__' && !selected;
         return (
           <button
             key={ao.hubId}
@@ -49,8 +54,10 @@ export function AoLeaderboardStrip({
             onClick={() => onSelectHub(selected ? '__all__' : ao.hubId)}
             className={`text-left rounded-xl border p-4 bg-white shadow-sm transition-all ${
               selected
-                ? 'border-[#0F2041] ring-2 ring-[#0F2041]/15'
-                : 'border-slate-200 hover:border-slate-300 hover:shadow'
+                ? 'border-[#0F2041] ring-2 ring-[#0F2041]/20 bg-slate-50/70'
+                : dimmed
+                  ? 'border-slate-200 opacity-60 hover:opacity-100 hover:border-slate-300'
+                  : 'border-slate-200 hover:border-slate-300 hover:shadow'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
@@ -96,6 +103,7 @@ export function AoLeaderboardStrip({
 export function OdkExecutiveAnalyticsPanel({
   bi,
   analysis,
+  leaderboard,
   activeHubFilter,
   activeStateFilter,
   onSelectHub,
@@ -134,7 +142,7 @@ export function OdkExecutiveAnalyticsPanel({
             </button>
           )}
         </div>
-        <AoLeaderboardStrip bi={bi} activeHubFilter={activeHubFilter} onSelectHub={onSelectHub} />
+        <AoLeaderboardStrip bi={bi} leaderboard={leaderboard} activeHubFilter={activeHubFilter} onSelectHub={onSelectHub} />
       </div>
 
       {/* Burn-Up vs Target + Priority State Gaps */}

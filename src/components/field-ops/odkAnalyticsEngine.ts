@@ -453,3 +453,113 @@ export function computeBiAnalytics(
     dataQuality: { healthScorePct, totalFlags, issues },
   };
 }
+
+/**
+ * Slices a full CoverageGapAnalysis down to a selected Area Office (hubFilter)
+ * and/or State (stateFilter) with freshly recomputed totals for Power BI-style
+ * cross-filtering across KPI cards, charts, readiness funnel, and data quality.
+ */
+export function sliceCoverageAnalysis(
+  analysis: CoverageGapAnalysis,
+  hubFilter: string,
+  stateFilter: string,
+): CoverageGapAnalysis {
+  if (hubFilter === '__all__' && stateFilter === '__all__') {
+    return analysis;
+  }
+
+  const hubs = analysis.hubs
+    .filter(h => hubFilter === '__all__' || h.hubId === hubFilter)
+    .map(h => {
+      const states = h.states.filter(st => stateFilter === '__all__' || st.stateId === stateFilter);
+      const actualTotal = states.reduce((s, st) => s + st.actualTotal, 0);
+      const targetTotal = states.reduce((s, st) => s + st.targetTotal, 0);
+      const shortfall = states.reduce((s, st) => s + st.shortfall, 0);
+      const coveredLocalities = states.reduce((s, st) => s + st.coveredLocalities, 0);
+      const understaffedLocalities = states.reduce((s, st) => s + st.understaffedLocalities, 0);
+      const criticalGapLocalities = states.reduce((s, st) => s + st.criticalGapLocalities, 0);
+      const totalLocalities = states.reduce((s, st) => s + st.totalLocalities, 0);
+      const coveragePct =
+        targetTotal > 0
+          ? Math.min(100, Math.round((actualTotal / targetTotal) * 100))
+          : totalLocalities > 0
+            ? Math.round(((coveredLocalities + understaffedLocalities) / totalLocalities) * 100)
+            : 0;
+      const status =
+        actualTotal === 0
+          ? ('critical_gap' as const)
+          : criticalGapLocalities > 0 || understaffedLocalities > 0
+            ? ('understaffed' as const)
+            : ('covered' as const);
+      return {
+        ...h,
+        states,
+        actualTotal,
+        targetTotal,
+        shortfall,
+        coveragePct,
+        status,
+        coveredLocalities,
+        understaffedLocalities,
+        criticalGapLocalities,
+        totalLocalities,
+      };
+    })
+    .filter(h => h.states.length > 0);
+
+  const states = hubs.flatMap(h => h.states);
+  const localities = states.flatMap(st => st.localities);
+  const resolvedRecords = analysis.resolvedRecords.filter(r => {
+    if (hubFilter !== '__all__' && r.resolvedHubId !== hubFilter) return false;
+    if (stateFilter !== '__all__' && r.resolvedStateId !== stateFilter) return false;
+    return true;
+  });
+
+  const totalPersonnel = resolvedRecords.length;
+  const totalTarget = states.reduce((s, st) => s + st.targetTotal, 0);
+  const totalShortfall = states.reduce((s, st) => s + st.shortfall, 0);
+  const coveredLocalities = localities.filter(l => l.status === 'covered').length;
+  const understaffedLocalities = localities.filter(l => l.status === 'understaffed').length;
+  const criticalGapLocalities = localities.filter(l => l.status === 'critical_gap').length;
+  const overallCoveragePct =
+    totalTarget > 0
+      ? Math.min(100, Math.round((totalPersonnel / totalTarget) * 100))
+      : localities.length > 0
+        ? Math.round(((coveredLocalities + understaffedLocalities) / localities.length) * 100)
+        : 0;
+
+  let supervisors = 0;
+  let coordinators = 0;
+  let enumerators = 0;
+  for (const r of resolvedRecords) {
+    const role = (r.role ?? '').toLowerCase();
+    if (role.includes('supervisor') || role.includes('team lead') || role.includes('lead')) supervisors += 1;
+    else if (role.includes('coordinator') || role.includes('focal')) coordinators += 1;
+    else if (role.includes('enumerator') || role.includes('collector') || role.includes('monitor') || role.includes('tpm')) enumerators += 1;
+  }
+
+  return {
+    hubs,
+    states,
+    localities,
+    resolvedRecords,
+    unmatchedRecords: analysis.unmatchedRecords,
+    totals: {
+      totalPersonnel,
+      totalTarget,
+      totalShortfall,
+      overallCoveragePct,
+      hubsWithTeam: hubs.filter(h => h.actualTotal > 0).length,
+      totalHubs: hubs.length,
+      statesWithTeam: states.filter(st => st.actualTotal > 0).length,
+      totalStates: states.length,
+      coveredLocalities,
+      understaffedLocalities,
+      criticalGapLocalities,
+      totalLocalities: localities.length,
+      supervisors,
+      coordinators,
+      enumerators,
+    },
+  };
+}
