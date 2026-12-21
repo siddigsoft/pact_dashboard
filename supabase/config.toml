@@ -44,3 +44,8 @@ verify_jwt = false
 # stays at the default (true). No change needed here — left as comment for docs.
 # [functions.send-whatsapp]
 # verify_jwt = true   ← default, no need to set explicitly
+
+# odk-field-team-sync validates caller JWT for user invocations and accepts
+# x-cron-secret for scheduled background auto-sync from ODK Central.
+[functions.odk-field-team-sync]
+verify_jwt = false
