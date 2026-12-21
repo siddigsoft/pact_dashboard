@@ -6,6 +6,8 @@ import {
   GeoJSON,
   Marker,
   CircleMarker,
+  Circle,
+  Polyline,
   Popup,
   Tooltip,
   useMap,
@@ -17,6 +19,7 @@ import {
   Activity,
   CheckCircle2,
   Crosshair,
+  Download,
   Eye,
   EyeOff,
   Filter,
@@ -33,9 +36,11 @@ import {
   PanelRightClose,
   PanelRightOpen,
   RotateCcw,
+  Ruler,
   Satellite,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -74,7 +79,27 @@ interface CustomMapPin {
   lng: number;
   label: string;
   category: 'office' | 'alert' | 'priority' | 'note';
+  radiusKm?: number;
   createdAt: string;
+}
+
+const AO_HQ_COORDS: Record<string, [number, number]> = {
+  'khartoum-hub': [15.5007, 32.5599],
+  'dongola-hub': [19.1698, 30.4749],
+  'forchana-hub': [12.05, 24.88],
+  'kassala-hub': [15.451, 36.3999],
+  'kosti-hub': [13.1629, 32.6635],
+  'country-office': [15.5007, 32.5599],
+};
+
+function haversineKm(a: [number, number], b: [number, number]): number {
+  const R = 6371;
+  const dLat = ((b[0] - a[0]) * Math.PI) / 180;
+  const dLng = ((b[1] - a[1]) * Math.PI) / 180;
+  const lat1 = (a[0] * Math.PI) / 180;
+  const lat2 = (b[0] * Math.PI) / 180;
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(x));
 }
 
 const CUSTOM_PINS_STORAGE_KEY = 'pact_odk_custom_map_pins_v1';
@@ -285,7 +310,9 @@ function MapController({
   fullscreen,
   drawerOpen,
   dropPinMode,
+  measureMode,
   onMapClickForPin,
+  onMapClickForMeasure,
   onCursorMove,
 }: {
   command: { type: 'sudan' | 'fit_pins' | 'state' | 'hub'; stateId?: string; hubStateIds?: string[]; nonce: number };
@@ -293,7 +320,9 @@ function MapController({
   fullscreen: boolean;
   drawerOpen: boolean;
   dropPinMode: boolean;
+  measureMode: boolean;
   onMapClickForPin: (lat: number, lng: number) => void;
+  onMapClickForMeasure: (lat: number, lng: number) => void;
   onCursorMove: (lat: number, lng: number, zoom: number) => void;
 }) {
   const map = useMap();
@@ -309,6 +338,8 @@ function MapController({
     click(e) {
       if (dropPinMode) {
         onMapClickForPin(e.latlng.lat, e.latlng.lng);
+      } else if (measureMode) {
+        onMapClickForMeasure(e.latlng.lat, e.latlng.lng);
       }
     },
   });
@@ -376,9 +407,12 @@ export function OdkCoverageMap({
   const [basemap, setBasemap] = useState<MapBasemap>('light');
   const [showBoundaries, setShowBoundaries] = useState(true);
   const [fillOpacityPct, setFillOpacityPct] = useState(26);
+  const [borderWidth, setBorderWidth] = useState(1.6);
+  const [borderDashed, setBorderDashed] = useState(false);
   const [labelStyle, setLabelStyle] = useState<LabelStyle>('pills');
   const [showPins, setShowPins] = useState(true);
   const [showDensityRings, setShowDensityRings] = useState(false);
+  const [showAoLinks, setShowAoLinks] = useState(false);
   const [showSatLabels, setShowSatLabels] = useState(true);
   const [showCustomPins, setShowCustomPins] = useState(true);
 
@@ -388,10 +422,15 @@ export function OdkCoverageMap({
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  // Custom Operational Pins (Add / Remove on map)
+  // Distance Measurement Tool
+  const [measureMode, setMeasureMode] = useState(false);
+  const [measurePoints, setMeasurePoints] = useState<Array<[number, number]>>([]);
+
+  // Custom Operational Pins (Add / Remove on map with optional buffer radius)
   const [dropPinMode, setDropPinMode] = useState(false);
   const [pinCategory, setPinCategory] = useState<CustomMapPin['category']>('priority');
   const [pinDraftLabel, setPinDraftLabel] = useState('');
+  const [pinDraftRadiusKm, setPinDraftRadiusKm] = useState<number>(0);
   const [customPins, setCustomPins] = useState<CustomMapPin[]>(() => {
     try {
       const raw = typeof window !== 'undefined' ? window.localStorage.getItem(CUSTOM_PINS_STORAGE_KEY) : null;
@@ -467,11 +506,135 @@ export function OdkCoverageMap({
         lng: Math.round(lng * 10000) / 10000,
         label,
         category: pinCategory,
+        radiusKm: pinDraftRadiusKm > 0 ? pinDraftRadiusKm : undefined,
         createdAt: new Date().toLocaleTimeString(),
       },
     ]);
     setPinDraftLabel('');
     setDropPinMode(false);
+  };
+
+  const handleMapClickForMeasure = (lat: number, lng: number) => {
+    setMeasurePoints(prev => [...prev, [lat, lng]]);
+  };
+
+  const totalMeasuredKm = useMemo(() => {
+    let km = 0;
+    for (let i = 1; i < measurePoints.length; i++) {
+      km += haversineKm(measurePoints[i - 1], measurePoints[i]);
+    }
+    return km;
+  }, [measurePoints]);
+
+  const applyPreset = (preset: 'executive' | 'gaps' | 'dark_ops' | 'satellite') => {
+    if (preset === 'executive') {
+      setBasemap('light');
+      setColorMode('hub');
+      setShowBoundaries(true);
+      setFillOpacityPct(26);
+      setBorderWidth(1.6);
+      setBorderDashed(false);
+      setLabelStyle('pills');
+      setShowDensityRings(false);
+      setShowAoLinks(false);
+      setShowPins(true);
+    } else if (preset === 'gaps') {
+      setBasemap('light');
+      setColorMode('status');
+      setShowBoundaries(true);
+      setFillOpacityPct(32);
+      setBorderWidth(1.8);
+      setBorderDashed(false);
+      setLabelStyle('pills');
+      setShowDensityRings(true);
+      setShowAoLinks(false);
+      setShowPins(true);
+    } else if (preset === 'dark_ops') {
+      setBasemap('dark');
+      setColorMode('readiness');
+      setShowBoundaries(true);
+      setFillOpacityPct(35);
+      setBorderWidth(1.8);
+      setBorderDashed(false);
+      setLabelStyle('minimal');
+      setShowDensityRings(true);
+      setShowAoLinks(true);
+      setShowPins(true);
+    } else if (preset === 'satellite') {
+      setBasemap('satellite');
+      setColorMode('hub');
+      setShowBoundaries(true);
+      setFillOpacityPct(15);
+      setBorderWidth(2.2);
+      setBorderDashed(false);
+      setLabelStyle('minimal');
+      setShowSatLabels(true);
+      setShowDensityRings(false);
+      setShowAoLinks(false);
+      setShowPins(true);
+    }
+  };
+
+  const exportMapGeoJson = () => {
+    const features: any[] = [];
+    for (const f of sudanRealStateBoundaries.features) {
+      const id = f.properties.id;
+      if (!visibleStateIds.has(id)) continue;
+      const st = stateMap.get(id);
+      features.push({
+        type: 'Feature',
+        properties: {
+          layer: 'state',
+          state_id: id,
+          state_name: st?.stateName ?? f.properties.name,
+          area_office: st?.hubName ?? null,
+          active_staff: filteredRecordCountByState.counts.get(id) ?? 0,
+          target: st?.targetTotal ?? 0,
+          critical_gap_localities: st?.criticalGapLocalities ?? 0,
+          coverage_pct: st?.coveragePct ?? 0,
+        },
+        geometry: f.geometry,
+      });
+    }
+    for (const pt of markerPoints) {
+      features.push({
+        type: 'Feature',
+        properties: {
+          layer: 'personnel',
+          name: pt.record.full_name ?? 'Unnamed',
+          area_office: pt.record.resolvedHubName,
+          state: pt.record.resolvedStateName,
+          locality: pt.record.resolvedLocalityName,
+          role: pt.record.role ?? null,
+          ready: pt.readiness?.isReady ?? null,
+          exact_gps: pt.isExactGps,
+        },
+        geometry: { type: 'Point', coordinates: [pt.lng, pt.lat] },
+      });
+    }
+    for (const pin of customPins) {
+      features.push({
+        type: 'Feature',
+        properties: {
+          layer: 'custom_pin',
+          label: pin.label,
+          category: pin.category,
+          radius_km: pin.radiusKm ?? 0,
+        },
+        geometry: { type: 'Point', coordinates: [pin.lng, pin.lat] },
+      });
+    }
+    const blob = new Blob([JSON.stringify({ type: 'FeatureCollection', features }, null, 2)], {
+      type: 'application/geo+json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `PACT_Sudan_GIS_Map_${new Date().toISOString().slice(0, 10)}.geojson`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
   };
 
   const removeCustomPin = (id: string) => {
@@ -646,9 +809,12 @@ export function OdkCoverageMap({
     setColorMode('hub');
     setShowBoundaries(true);
     setFillOpacityPct(26);
+    setBorderWidth(1.6);
+    setBorderDashed(false);
     setLabelStyle('pills');
     setShowPins(true);
     setShowDensityRings(false);
+    setShowAoLinks(false);
     setShowSatLabels(true);
     setShowCustomPins(true);
   };
@@ -697,8 +863,9 @@ export function OdkCoverageMap({
 
     return {
       color: isSelected ? '#0F2041' : isDark ? '#E2E8F0' : color,
-      weight: isSelected ? 3 : isZoomedIn ? 2.2 : count > 0 ? 1.8 : 1.1,
+      weight: isSelected ? Math.max(2.8, borderWidth + 1) : isZoomedIn ? Math.max(2, borderWidth + 0.4) : count > 0 ? borderWidth + 0.3 : borderWidth,
       opacity: isSelected ? 1 : 0.9,
+      dashArray: borderDashed ? '5 4' : undefined,
       fillColor: color,
       fillOpacity: isZoomedIn
         ? isSelected
@@ -900,7 +1067,10 @@ export function OdkCoverageMap({
 
           <button
             type="button"
-            onClick={() => setDropPinMode(v => !v)}
+            onClick={() => {
+              setDropPinMode(v => !v);
+              setMeasureMode(false);
+            }}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
               dropPinMode
                 ? 'bg-amber-500 text-slate-950 border-amber-500 animate-pulse'
@@ -910,6 +1080,26 @@ export function OdkCoverageMap({
           >
             <MapPinPlus className="w-3.5 h-3.5" />
             {dropPinMode ? 'Click Map…' : 'Add Pin'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMeasureMode(v => {
+                if (v) setMeasurePoints([]);
+                return !v;
+              });
+              setDropPinMode(false);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+              measureMode
+                ? 'bg-sky-600 text-white border-sky-600'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            title="Measure distance and estimated 4x4 drive time between points"
+          >
+            <Ruler className="w-3.5 h-3.5" />
+            Measure
           </button>
 
           <button
@@ -988,6 +1178,17 @@ export function OdkCoverageMap({
               <option value="alert">Access Alert</option>
               <option value="note">Ops Note</option>
             </select>
+            <select
+              value={pinDraftRadiusKm}
+              onChange={e => setPinDraftRadiusKm(Number(e.target.value))}
+              className="h-6 px-2 rounded border border-amber-300 bg-white text-[11px] font-medium"
+              title="Optional coverage or exclusion buffer circle"
+            >
+              <option value={0}>No Buffer Ring</option>
+              <option value={25}>25 km Buffer</option>
+              <option value={50}>50 km Buffer</option>
+              <option value={100}>100 km Buffer</option>
+            </select>
             <input
               type="text"
               value={pinDraftLabel}
@@ -1006,9 +1207,49 @@ export function OdkCoverageMap({
         </div>
       )}
 
+      {/* Distance Measurement Live Strip */}
+      {measureMode && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-sky-50 border-b border-sky-200 text-xs text-sky-950 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Ruler className="w-3.5 h-3.5 text-sky-600" />
+            <span className="font-semibold">
+              {measurePoints.length === 0
+                ? 'Click 2 or more points on the map to measure distance:'
+                : `${measurePoints.length} points · ${totalMeasuredKm.toFixed(1)} km (${(totalMeasuredKm * 0.621371).toFixed(1)} mi)`}
+            </span>
+            {measurePoints.length >= 2 && (
+              <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 font-semibold text-[11px]">
+                Est. 4×4 drive: ~{Math.max(0.5, totalMeasuredKm / 55).toFixed(1)} hrs
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
+            {measurePoints.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setMeasurePoints([])}
+                className="text-[11px] font-semibold text-sky-700 hover:underline"
+              >
+                Clear line
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setMeasureMode(false);
+                setMeasurePoints([]);
+              }}
+              className="text-[11px] font-semibold text-rose-600 hover:underline"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Map Viewport + Floating GIS Panels + Optional Fullscreen Inspector Drawer */}
       <div className={isFs ? 'relative flex-1 flex min-h-0' : 'relative flex h-[600px] w-full'}>
-        <div className={`relative flex-1 min-w-0 h-full ${dropPinMode ? 'cursor-crosshair' : ''}`}>
+        <div className={`relative flex-1 min-w-0 h-full ${dropPinMode || measureMode ? 'cursor-crosshair' : ''}`}>
           <MapContainer
             key={isFs ? 'odk-map-fs' : 'odk-map-inline'}
             center={[15.55, 30.2]}
@@ -1025,7 +1266,9 @@ export function OdkCoverageMap({
               fullscreen={isFs}
               drawerOpen={fsDrawerOpen}
               dropPinMode={dropPinMode}
+              measureMode={measureMode}
               onMapClickForPin={handleMapClickForPin}
+              onMapClickForMeasure={handleMapClickForMeasure}
               onCursorMove={(lat, lng, zoom) => setCursorInfo({ lat, lng, zoom })}
             />
 
@@ -1058,7 +1301,7 @@ export function OdkCoverageMap({
             {/* REAL Official Sudan Admin-1 State Boundaries */}
             {showBoundaries && (
               <GeoJSON
-                key={`real-sudan-${colorMode}-${selectedStateId ?? 'none'}-${mapHubFocus}-${mapStatusFilter}-${hideZeroStates}-${fillOpacityPct}-${basemap}-${isZoomedIn}-${filteredRecords.length}`}
+                key={`real-sudan-${colorMode}-${selectedStateId ?? 'none'}-${mapHubFocus}-${mapStatusFilter}-${hideZeroStates}-${fillOpacityPct}-${borderWidth}-${borderDashed}-${basemap}-${isZoomedIn}-${filteredRecords.length}`}
                 data={sudanRealStateBoundaries as any}
                 style={geoStyle as any}
                 onEachFeature={(feature, layer) => {
@@ -1221,39 +1464,108 @@ export function OdkCoverageMap({
                 );
               })}
 
-            {/* Custom Operational User Pins */}
+            {/* Area Office Command Lines Layer (Hub HQ -> Assigned States) */}
+            {showAoLinks &&
+              visibleStates.map(st => {
+                const targetCenter = STATE_CENTERS[st.stateId];
+                const hqCenter = AO_HQ_COORDS[st.hubId] ?? STATE_CENTERS[customHubs?.find(h => h.id === st.hubId)?.states?.[0] ?? ''];
+                if (!targetCenter || !hqCenter) return null;
+                if (Math.abs(targetCenter[0] - hqCenter[0]) < 0.05 && Math.abs(targetCenter[1] - hqCenter[1]) < 0.05) return null;
+                const count = filteredRecordCountByState.counts.get(st.stateId) ?? 0;
+                const color = getHubColor(st.hubId, customHubs);
+                return (
+                  <Polyline
+                    key={`ao-link-${st.hubId}-${st.stateId}`}
+                    positions={[hqCenter, targetCenter]}
+                    pathOptions={{
+                      color,
+                      weight: count > 0 ? 2.4 : 1.2,
+                      opacity: count > 0 ? 0.85 : 0.35,
+                      dashArray: count > 0 ? undefined : '5 6',
+                    }}
+                  />
+                );
+              })}
+
+            {/* Interactive Distance Measurement Polyline & Vertex Dots */}
+            {measurePoints.length >= 2 && (
+              <Polyline
+                positions={measurePoints}
+                pathOptions={{ color: '#0284C7', weight: 3, dashArray: '8 6', opacity: 0.95 }}
+              />
+            )}
+            {measurePoints.map((pt, idx) => (
+              <CircleMarker
+                key={`meas-${idx}`}
+                center={pt}
+                radius={5}
+                pathOptions={{ color: '#FFFFFF', weight: 2, fillColor: '#0284C7', fillOpacity: 1 }}
+              >
+                <Tooltip direction="top" offset={[0, -6]} permanent={idx === measurePoints.length - 1 && measurePoints.length >= 2}>
+                  <span className="text-[10.5px] font-bold">
+                    {idx === 0
+                      ? 'Start'
+                      : idx === measurePoints.length - 1
+                      ? `${totalMeasuredKm.toFixed(1)} km`
+                      : `Pt ${idx + 1}`}
+                  </span>
+                </Tooltip>
+              </CircleMarker>
+            ))}
+
+            {/* Custom Operational User Pins + Optional Buffer Radius Circles */}
             {showCustomPins &&
               customPins.map(pin => (
-                <Marker
-                  key={pin.id}
-                  position={[pin.lat, pin.lng]}
-                  icon={createCustomPinIcon(pin.category)}
-                >
-                  <Tooltip direction="top" offset={[0, -22]}>
-                    <span className="text-xs font-semibold">{pin.label}</span>
-                  </Tooltip>
-                  <Popup>
-                    <div className="text-xs space-y-1.5 min-w-[160px]">
-                      <span
-                        className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold"
-                        style={{ backgroundColor: PIN_CATEGORY_META[pin.category].bg, color: PIN_CATEGORY_META[pin.category].color }}
-                      >
-                        {PIN_CATEGORY_META[pin.category].label}
+                <div key={pin.id}>
+                  {pin.radiusKm && pin.radiusKm > 0 && (
+                    <Circle
+                      center={[pin.lat, pin.lng]}
+                      radius={pin.radiusKm * 1000}
+                      pathOptions={{
+                        color: PIN_CATEGORY_META[pin.category].color,
+                        weight: 1.8,
+                        dashArray: '6 4',
+                        fillColor: PIN_CATEGORY_META[pin.category].color,
+                        fillOpacity: 0.12,
+                      }}
+                    />
+                  )}
+                  <Marker
+                    position={[pin.lat, pin.lng]}
+                    icon={createCustomPinIcon(pin.category)}
+                  >
+                    <Tooltip direction="top" offset={[0, -22]}>
+                      <span className="text-xs font-semibold">
+                        {pin.label}
+                        {pin.radiusKm ? ` (${pin.radiusKm} km)` : ''}
                       </span>
-                      <p className="font-bold text-slate-900">{pin.label}</p>
-                      <p className="text-[10px] text-slate-400 font-mono">
-                        {pin.lat.toFixed(4)}, {pin.lng.toFixed(4)} · {pin.createdAt}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => removeCustomPin(pin.id)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
-                      >
-                        <Trash2 className="w-3 h-3" />Remove Pin
-                      </button>
-                    </div>
-                  </Popup>
-                </Marker>
+                    </Tooltip>
+                    <Popup>
+                      <div className="text-xs space-y-1.5 min-w-[160px]">
+                        <span
+                          className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold"
+                          style={{ backgroundColor: PIN_CATEGORY_META[pin.category].bg, color: PIN_CATEGORY_META[pin.category].color }}
+                        >
+                          {PIN_CATEGORY_META[pin.category].label}
+                        </span>
+                        <p className="font-bold text-slate-900">{pin.label}</p>
+                        {pin.radiusKm ? (
+                          <p className="text-[11px] text-slate-600">Buffer radius: <strong>{pin.radiusKm} km</strong></p>
+                        ) : null}
+                        <p className="text-[10px] text-slate-400 font-mono">
+                          {pin.lat.toFixed(4)}, {pin.lng.toFixed(4)} · {pin.createdAt}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => removeCustomPin(pin.id)}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                        >
+                          <Trash2 className="w-3 h-3" />Remove Pin
+                        </button>
+                      </div>
+                    </Popup>
+                  </Marker>
+                </div>
               ))}
           </MapContainer>
 
@@ -1402,6 +1714,31 @@ export function OdkCoverageMap({
                 </div>
               </div>
 
+              {/* One-Click Pro Map Presets */}
+              <div>
+                <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                  <Sparkles className="w-3 h-3 text-amber-500" />
+                  Quick Presets
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {([
+                    { id: 'executive', label: 'Executive Light' },
+                    { id: 'gaps', label: 'Gap Hunt' },
+                    { id: 'dark_ops', label: 'Dark Command' },
+                    { id: 'satellite', label: 'Field Satellite' },
+                  ] as const).map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyPreset(p.id)}
+                      className="px-2 py-1.5 rounded-lg border border-slate-200 bg-gradient-to-b from-white to-slate-50 hover:from-teal-50 hover:to-teal-50/50 hover:border-teal-300 text-[11px] font-semibold text-slate-800 text-left transition-colors"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Basemap Selector */}
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Basemap Style</p>
@@ -1468,6 +1805,7 @@ export function OdkCoverageMap({
                   { label: 'Real State Boundaries', checked: showBoundaries, toggle: () => setShowBoundaries(v => !v) },
                   { label: 'Personnel GPS Pins', checked: showPins, toggle: () => setShowPins(v => !v) },
                   { label: 'Coverage Pulse Rings', checked: showDensityRings, toggle: () => setShowDensityRings(v => !v) },
+                  { label: 'AO Command Lines', checked: showAoLinks, toggle: () => setShowAoLinks(v => !v) },
                   { label: 'Map Place Labels', checked: showSatLabels, toggle: () => setShowSatLabels(v => !v) },
                   { label: `Custom Ops Pins (${customPins.length})`, checked: showCustomPins, toggle: () => setShowCustomPins(v => !v) },
                 ].map(item => (
@@ -1509,6 +1847,35 @@ export function OdkCoverageMap({
                 </div>
 
                 <div>
+                  <div className="flex items-center justify-between text-[11px] mb-1">
+                    <span className="font-semibold text-slate-600">Border Thickness</span>
+                    <span className="font-mono font-bold text-slate-900">{borderWidth.toFixed(1)}px</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={0.5}
+                      max={3.5}
+                      step={0.3}
+                      value={borderWidth}
+                      onChange={e => setBorderWidth(Number(e.target.value))}
+                      className="flex-1 accent-indigo-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setBorderDashed(v => !v)}
+                      className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                        borderDashed
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {borderDashed ? 'Dashed' : 'Solid'}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">State Label Style</p>
                   <div className="grid grid-cols-3 gap-1">
                     {([
@@ -1532,15 +1899,24 @@ export function OdkCoverageMap({
                   </div>
                 </div>
 
-                {customPins.length > 0 && (
+                <div className="pt-1 border-t border-slate-100 space-y-1.5">
                   <button
                     type="button"
-                    onClick={() => setCustomPins([])}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold hover:bg-rose-100"
+                    onClick={exportMapGeoJson}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-teal-800 text-[11px] font-semibold hover:bg-teal-100"
                   >
-                    <Trash2 className="w-3 h-3" />Clear All Custom Pins ({customPins.length})
+                    <Download className="w-3.5 h-3.5" />Export Map as GeoJSON (QGIS / GIS)
                   </button>
-                )}
+                  {customPins.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomPins([])}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold hover:bg-rose-100"
+                    >
+                      <Trash2 className="w-3 h-3" />Clear All Custom Pins ({customPins.length})
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           )}
