@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BarChart3,
   Building2,
+  Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -22,24 +23,12 @@ import {
   Search,
   Settings2,
   Share2,
+  ShieldCheck,
   Target,
+  TrendingUp,
   Users,
+  X,
 } from 'lucide-react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
-  AreaChart,
-  Area,
-} from 'recharts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -64,21 +53,27 @@ import {
   type OdkTargetRecord,
   type ResolvedPersonnelRecord,
 } from '@/components/field-ops/odkFieldTeamUtils';
+import {
+  computeBiAnalytics,
+  filterRecordsByDateAndType,
+  type DateRangePreset,
+  type SubmissionTypeFilter,
+} from '@/components/field-ops/odkAnalyticsEngine';
 import { OdkCoverageMap } from '@/components/field-ops/OdkCoverageMap';
 import { OdkTargetManagerDialog } from '@/components/field-ops/OdkTargetManagerDialog';
 import { OdkSyncSettingsDialog } from '@/components/field-ops/OdkSyncSettingsDialog';
 import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetConfigDialog';
 import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
+import { AoLeaderboardStrip, OdkExecutiveAnalyticsPanel } from '@/components/field-ops/OdkExecutiveAnalyticsPanel';
+import { OdkReadinessQualityPanel } from '@/components/field-ops/OdkReadinessQualityPanel';
 
-type SubView = 'overview' | 'matrix' | 'roster' | 'submissions' | 'documents';
+type SubView = 'overview' | 'analytics' | 'readiness' | 'matrix' | 'roster' | 'submissions' | 'documents';
 
 const STATUS_BADGE: Record<CoverageStatus, { label: string; cls: string }> = {
   covered: { label: 'Covered', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   understaffed: { label: 'Understaffed', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
   critical_gap: { label: 'Critical Gap (0)', cls: 'bg-red-50 text-red-700 border-red-200' },
 };
-
-const PIE_COLORS = ['#7c3aed', '#2563eb', '#059669', '#ea580c'];
 
 function isMissingTableError(err: unknown): boolean {
   const msg = String((err as { message?: string; code?: string })?.message ?? '');
@@ -124,6 +119,8 @@ function OdkDashboardInner({
   const [hubFilter, setHubFilter] = useState('__all__');
   const [stateFilter, setStateFilter] = useState('__all__');
   const [statusFilter, setStatusFilter] = useState<'__all__' | CoverageStatus>('__all__');
+  const [dateRange, setDateRange] = useState<DateRangePreset>('all');
+  const [submissionType, setSubmissionType] = useState<SubmissionTypeFilter>('all');
   const [search, setSearch] = useState('');
   const [expandedHubs, setExpandedHubs] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(hubs.map(h => [h.id, true])),
@@ -293,67 +290,77 @@ function OdkDashboardInner({
 
   const entities = entitiesQuery.data ?? [];
   const submissions = submissionsQuery.data ?? [];
-  const primaryRecords = entities.length > 0 ? entities : submissions;
+  const rawPrimary = entities.length > 0 ? entities : submissions;
   const targets = targetsQuery.data ?? [];
   const effectiveHubs = useMemo(() => getEffectiveOdkHubs(config), [config]);
   const stateTargetsMap = useMemo(() => config?.state_targets ?? {}, [config]);
 
+  // Apply Date Range + Submission Type filters globally (Power BI cross-filtering)
+  const filteredPrimary = useMemo(
+    () => filterRecordsByDateAndType(rawPrimary, dateRange, submissionType),
+    [rawPrimary, dateRange, submissionType],
+  );
+  const filteredSubmissionsRaw = useMemo(
+    () => filterRecordsByDateAndType(submissions, dateRange, submissionType),
+    [submissions, dateRange, submissionType],
+  );
+
   const analysis = useMemo(
-    () => computeCoverageGaps(primaryRecords, targets, { customHubs: effectiveHubs, stateTargets: stateTargetsMap }),
-    [primaryRecords, targets, effectiveHubs, stateTargetsMap],
+    () => computeCoverageGaps(filteredPrimary, targets, { customHubs: effectiveHubs, stateTargets: stateTargetsMap }),
+    [filteredPrimary, targets, effectiveHubs, stateTargetsMap],
   );
   const submissionAnalysis = useMemo(
-    () => computeCoverageGaps(submissions, targets, { customHubs: effectiveHubs, stateTargets: stateTargetsMap }),
-    [submissions, targets, effectiveHubs, stateTargetsMap],
-  );
-  const documentCount = useMemo(
-    () => extractSubmissionDocuments(submissionAnalysis.resolvedRecords).length,
-    [submissionAnalysis.resolvedRecords],
+    () => computeCoverageGaps(filteredSubmissionsRaw, targets, { customHubs: effectiveHubs, stateTargets: stateTargetsMap }),
+    [filteredSubmissionsRaw, targets, effectiveHubs, stateTargetsMap],
   );
 
-  // Charts data
-  const hubChartData = useMemo(
+  // Slice records by Hub/State cross-filter for map & documents
+  const crossFilteredMapRecords = useMemo(
     () =>
-      analysis.hubs.map(h => ({
-        name: h.hubName.replace(' Hub', '').replace(' (Khartoum)', ''),
-        Active: h.actualTotal,
-        Target: h.targetTotal,
-        Shortfall: h.shortfall,
-      })),
-    [analysis.hubs],
+      analysis.resolvedRecords.filter(r => {
+        if (hubFilter !== '__all__' && r.resolvedHubId !== hubFilter) return false;
+        if (stateFilter !== '__all__' && r.resolvedStateId !== stateFilter) return false;
+        return true;
+      }),
+    [analysis.resolvedRecords, hubFilter, stateFilter],
   );
 
-  const rolePieData = useMemo(() => {
-    const items = [
-      { name: 'Supervisors', value: analysis.totals.supervisors },
-      { name: 'Coordinators', value: analysis.totals.coordinators },
-      { name: 'Enumerators', value: analysis.totals.enumerators },
-      {
-        name: 'Other',
-        value: Math.max(
-          0,
-          analysis.totals.totalPersonnel -
-            analysis.totals.supervisors -
-            analysis.totals.coordinators -
-            analysis.totals.enumerators,
-        ),
-      },
-    ].filter(i => i.value > 0);
-    return items;
-  }, [analysis.totals]);
+  const crossFilteredSubmissions = useMemo(
+    () =>
+      submissionAnalysis.resolvedRecords.filter(r => {
+        if (hubFilter !== '__all__' && r.resolvedHubId !== hubFilter) return false;
+        if (stateFilter !== '__all__' && r.resolvedStateId !== stateFilter) return false;
+        return true;
+      }),
+    [submissionAnalysis.resolvedRecords, hubFilter, stateFilter],
+  );
 
-  const timelineData = useMemo(() => {
-    const byDay = new Map<string, number>();
-    for (const r of submissions) {
-      if (!r.timestamp) continue;
-      const day = r.timestamp.slice(0, 10);
-      byDay.set(day, (byDay.get(day) ?? 0) + 1);
-    }
-    return [...byDay.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .slice(-30)
-      .map(([date, count]) => ({ date, Submissions: count }));
-  }, [submissions]);
+  const bi = useMemo(
+    () => computeBiAnalytics(analysis, submissionAnalysis.resolvedRecords, effectiveHubs),
+    [analysis, submissionAnalysis.resolvedRecords, effectiveHubs],
+  );
+
+  const documentCount = useMemo(
+    () => extractSubmissionDocuments(crossFilteredSubmissions).length,
+    [crossFilteredSubmissions],
+  );
+
+  const hasActiveFilters =
+    hubFilter !== '__all__' ||
+    stateFilter !== '__all__' ||
+    dateRange !== 'all' ||
+    submissionType !== 'all' ||
+    statusFilter !== '__all__' ||
+    search.trim().length > 0;
+
+  const clearAllFilters = () => {
+    setHubFilter('__all__');
+    setStateFilter('__all__');
+    setStatusFilter('__all__');
+    setDateRange('all');
+    setSubmissionType('all');
+    setSearch('');
+  };
 
   const handleSyncNow = async () => {
     if (syncing || publicMode) return;
@@ -448,10 +455,22 @@ function OdkDashboardInner({
     });
   }, [subView, analysis.resolvedRecords, submissionAnalysis.resolvedRecords, hubFilter, stateFilter, search]);
 
-  const activeMapState = useMemo(
-    () => analysis.states.find(s => s.stateId === selectedMapStateId) ?? analysis.states[0] ?? null,
-    [analysis.states, selectedMapStateId],
-  );
+  const activeMapState = useMemo(() => {
+    if (stateFilter !== '__all__') {
+      const s = analysis.states.find(st => st.stateId === stateFilter);
+      if (s) return s;
+    }
+    if (selectedMapStateId) {
+      const s = analysis.states.find(st => st.stateId === selectedMapStateId);
+      if (s) return s;
+    }
+    return analysis.states.find(s => s.actualTotal > 0) ?? analysis.states[0] ?? null;
+  }, [analysis.states, selectedMapStateId, stateFilter]);
+
+  const targetProgressPct =
+    analysis.totals.totalTarget > 0
+      ? Math.min(100, Math.round((analysis.totals.totalPersonnel / analysis.totals.totalTarget) * 100))
+      : analysis.totals.overallCoveragePct;
 
   return (
     <div className="space-y-5">
@@ -480,6 +499,12 @@ function OdkDashboardInner({
               <span>Roster Entities: <strong>{entities.length}</strong></span>
               <span>·</span>
               <span>Live Submissions: <strong>{submissions.length}</strong></span>
+              {bi.velocity.submittedToday > 0 && (
+                <>
+                  <span>·</span>
+                  <span className="text-emerald-200 font-semibold">+{bi.velocity.submittedToday} today</span>
+                </>
+              )}
             </p>
           </div>
 
@@ -572,45 +597,62 @@ function OdkDashboardInner({
           <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs text-amber-900">
             <p className="font-semibold text-sm">Supabase Migration Required</p>
-            <p>Run supabase/migrations/20261220_odk_field_team_sync.sql and supabase/migrations/20261221_odk_public_dashboard_access.sql in Supabase Studio.</p>
+            <p>Run supabase/migrations/20261220_odk_field_team_sync.sql and supabase/migrations/20261221_odk_hubs_and_attachments.sql in Supabase Studio.</p>
           </div>
         </div>
       )}
 
-      {/* 5-Card Executive KPI Strip */}
+      {/* 5-Card Executive BI KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Active Field Personnel</span>
+            <span>Active Personnel</span>
             <Users className="w-4 h-4 text-teal-600" />
           </div>
-          <p className="text-2xl font-bold text-slate-900 mt-1.5">{analysis.totals.totalPersonnel.toLocaleString()}</p>
+          <div className="flex items-baseline justify-between gap-2 mt-1.5">
+            <p className="text-2xl font-bold text-slate-900">{analysis.totals.totalPersonnel.toLocaleString()}</p>
+            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+              +{bi.velocity.submittedLast7d} / 7d
+            </span>
+          </div>
+          <div className="mt-2 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+            <div className="h-full rounded-full bg-teal-600" style={{ width: `${Math.max(analysis.totals.totalPersonnel > 0 ? 6 : 0, targetProgressPct)}%` }} />
+          </div>
           <p className="text-[11px] text-slate-500 mt-1">
-            Sup: {analysis.totals.supervisors} · Coord: {analysis.totals.coordinators} · Enum: {analysis.totals.enumerators}
+            {analysis.totals.totalTarget > 0
+              ? `${targetProgressPct}% of ${analysis.totals.totalTarget.toLocaleString()} target`
+              : `Today: ${bi.velocity.submittedToday} · Avg ${bi.velocity.dailyAvg7d}/day`}
           </p>
         </div>
 
+        <button
+          type="button"
+          onClick={() => setSubView('readiness')}
+          className="text-left rounded-xl border border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 p-4 shadow-sm transition-colors"
+        >
+          <div className="flex items-center justify-between text-xs text-emerald-800 font-semibold">
+            <span>Ready to Deploy</span>
+            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+          </div>
+          <p className="text-2xl font-bold text-emerald-700 mt-1.5">{bi.readiness.readyPct}%</p>
+          <div className="mt-2 h-1.5 rounded-full bg-emerald-100 overflow-hidden">
+            <div className="h-full rounded-full bg-emerald-600" style={{ width: `${bi.readiness.readyPct}%` }} />
+          </div>
+          <p className="text-[11px] text-emerald-700 mt-1">
+            {bi.readiness.readyCount} cleared · Quality: {bi.dataQuality.healthScorePct}%
+          </p>
+        </button>
+
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Hub &amp; State Presence</span>
+            <span>AO &amp; State Presence</span>
             <Building2 className="w-4 h-4 text-indigo-600" />
           </div>
           <p className="text-2xl font-bold text-slate-900 mt-1.5">
-            {analysis.totals.hubsWithTeam}/{analysis.totals.totalHubs} <span className="text-sm font-medium text-slate-400">Hubs</span>
+            {analysis.totals.hubsWithTeam}/{analysis.totals.totalHubs} <span className="text-sm font-medium text-slate-400">AOs</span>
           </p>
-          <p className="text-[11px] text-slate-500 mt-1">
-            {analysis.totals.statesWithTeam} of {analysis.totals.totalStates} Sudan states active
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs text-slate-500 font-medium">
-            <span>Locality Coverage</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-2xl font-bold text-emerald-700 mt-1.5">{analysis.totals.overallCoveragePct}%</p>
-          <p className="text-[11px] text-slate-500 mt-1">
-            {analysis.totals.coveredLocalities} covered · {analysis.totals.understaffedLocalities} partial · of {analysis.totals.totalLocalities}
+          <p className="text-[11px] text-slate-500 mt-2">
+            {analysis.totals.statesWithTeam} of {analysis.totals.totalStates} states · {analysis.totals.overallCoveragePct}% localities
           </p>
         </div>
 
@@ -624,12 +666,12 @@ function OdkDashboardInner({
             <AlertTriangle className="w-4 h-4 text-red-600" />
           </div>
           <p className="text-2xl font-bold text-red-700 mt-1.5">{analysis.totals.criticalGapLocalities}</p>
-          <p className="text-[11px] text-red-600 mt-1">Localities with zero team · Click to inspect</p>
+          <p className="text-[11px] text-red-600 mt-2">Localities with zero team · Inspect</p>
         </button>
 
         <button
           type="button"
-          onClick={() => { setSubView('matrix'); setStatusFilter('understaffed'); }}
+          onClick={() => setSubView('analytics')}
           className="text-left rounded-xl border border-amber-200 bg-amber-50/60 hover:bg-amber-50 p-4 shadow-sm transition-colors"
         >
           <div className="flex items-center justify-between text-xs text-amber-800 font-semibold">
@@ -637,94 +679,159 @@ function OdkDashboardInner({
             <Target className="w-4 h-4 text-amber-600" />
           </div>
           <p className="text-2xl font-bold text-amber-800 mt-1.5">{analysis.totals.totalShortfall.toLocaleString()}</p>
-          <p className="text-[11px] text-amber-700 mt-1">
-            {analysis.totals.totalTarget > 0
-              ? `Against ${analysis.totals.totalTarget.toLocaleString()} target headcount`
-              : 'No locality targets set yet'}
+          <p className="text-[11px] text-amber-700 mt-2">
+            {bi.velocity.projectedDaysToTarget !== null
+              ? `Est. ${bi.velocity.projectedDaysToTarget}d at current pace`
+              : analysis.totals.totalTarget > 0
+                ? `Against ${analysis.totals.totalTarget.toLocaleString()} target`
+                : 'Set State Targets in Hubs & Targets'}
           </p>
         </button>
       </div>
 
-      {/* Navigation Tabs + Filters */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-3 rounded-xl border border-slate-200">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'overview' as const, label: 'Live Map & Charts', icon: Globe2 },
-            { id: 'matrix' as const, label: 'Hub & State Matrix', icon: BarChart3 },
-            { id: 'roster' as const, label: `Personnel (${entities.length || submissions.length})`, icon: Users },
-            { id: 'submissions' as const, label: `Submissions (${submissions.length})`, icon: FileText },
-            { id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen },
-          ].map(t => {
-            const Icon = t.icon;
-            const active = subView === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSubView(t.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  active ? 'bg-[#0F2041] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                {t.label}
-              </button>
-            );
-          })}
+      {/* Navigation Tabs + Global BI Filter Bar */}
+      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'overview' as const, label: 'Overview & Map', icon: Globe2 },
+              { id: 'analytics' as const, label: 'Deep Analytics', icon: TrendingUp },
+              { id: 'readiness' as const, label: `Readiness & Quality${bi.dataQuality.totalFlags > 0 ? ` (${bi.dataQuality.totalFlags})` : ''}`, icon: ShieldCheck },
+              { id: 'matrix' as const, label: 'Hub & State Matrix', icon: BarChart3 },
+              { id: 'roster' as const, label: `Personnel (${filteredPrimary.length})`, icon: Users },
+              { id: 'submissions' as const, label: `Submissions (${filteredSubmissionsRaw.length})`, icon: FileText },
+              { id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen },
+            ].map(t => {
+              const Icon = t.icon;
+              const active = subView === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setSubView(t.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                    active ? 'bg-[#0F2041] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[170px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <Input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search name, state, locality…"
-              className="pl-8 h-8 text-xs"
-            />
+        {/* Global Cross-Filters Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 mr-0.5">
+              <Calendar className="w-3.5 h-3.5" />Period:
+            </span>
+            {([
+              { id: 'all', label: 'All Time' },
+              { id: 'today', label: 'Today' },
+              { id: '7d', label: '7 Days' },
+              { id: '30d', label: '30 Days' },
+            ] as const).map(p => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setDateRange(p.id)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  dateRange === p.id ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+
+            <span className="text-slate-300 mx-1">|</span>
+            {([
+              { id: 'all', label: 'All Types' },
+              { id: 'new', label: 'New' },
+              { id: 'update', label: 'Update' },
+            ] as const).map(st => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => setSubmissionType(st.id)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  submissionType === st.id ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
           </div>
-          <Select value={hubFilter} onValueChange={v => { setHubFilter(v); setStateFilter('__all__'); }}>
-            <SelectTrigger className="w-[150px] h-8 text-xs"><SelectValue placeholder="All Hubs" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">All Hubs</SelectItem>
-              {effectiveHubs.map(h => <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <Select value={stateFilter} onValueChange={setStateFilter}>
-            <SelectTrigger className="w-[150px] h-8 text-xs"><SelectValue placeholder="All States" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__all__">All States</SelectItem>
-              {statesForHub.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          {subView === 'matrix' && (
-            <Select value={statusFilter} onValueChange={v => setStatusFilter(v as any)}>
-              <SelectTrigger className="w-[150px] h-8 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[165px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <Input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search name, state, locality…"
+                className="pl-8 h-8 text-xs"
+              />
+            </div>
+            <Select value={hubFilter} onValueChange={v => { setHubFilter(v); setStateFilter('__all__'); }}>
+              <SelectTrigger className="w-[145px] h-8 text-xs"><SelectValue placeholder="All Hubs" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="__all__">All Statuses</SelectItem>
-                <SelectItem value="critical_gap">Critical Gap (0)</SelectItem>
-                <SelectItem value="understaffed">Understaffed</SelectItem>
-                <SelectItem value="covered">Covered</SelectItem>
+                <SelectItem value="__all__">All Area Offices</SelectItem>
+                {effectiveHubs.map(h => <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>)}
               </SelectContent>
             </Select>
-          )}
+            <Select value={stateFilter} onValueChange={setStateFilter}>
+              <SelectTrigger className="w-[145px] h-8 text-xs"><SelectValue placeholder="All States" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All States</SelectItem>
+                {statesForHub.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {subView === 'matrix' && (
+              <Select value={statusFilter} onValueChange={v => setStatusFilter(v as any)}>
+                <SelectTrigger className="w-[140px] h-8 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">All Statuses</SelectItem>
+                  <SelectItem value="critical_gap">Critical Gap (0)</SelectItem>
+                  <SelectItem value="understaffed">Understaffed</SelectItem>
+                  <SelectItem value="covered">Covered</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100"
+              >
+                <X className="w-3 h-3" />Reset
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* VIEW 1: Live Multi-Color Map + Executive Charts */}
+      {/* VIEW 1: Executive Overview + Live Street-Level Map */}
       {subView === 'overview' && (
         <div className="space-y-5">
+          <AoLeaderboardStrip
+            bi={bi}
+            activeHubFilter={hubFilter}
+            onSelectHub={h => { setHubFilter(h); setStateFilter('__all__'); }}
+          />
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             <div className="lg:col-span-2">
               <OdkCoverageMap
                 states={analysis.states}
-                records={analysis.resolvedRecords}
+                records={crossFilteredMapRecords}
                 customHubs={effectiveHubs}
                 selectedStateId={activeMapState?.stateId ?? null}
-                onSelectState={setSelectedMapStateId}
+                onSelectState={stId => { setSelectedMapStateId(stId); }}
               />
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col max-h-[555px] shadow-sm">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col max-h-[560px] shadow-sm">
               {activeMapState ? (
                 <>
                   <div className="pb-3 border-b border-slate-100">
@@ -763,88 +870,38 @@ function OdkDashboardInner({
                   </div>
                 </>
               ) : (
-                <p className="text-xs text-slate-400">Select a state on the map to inspect locality gaps.</p>
+                <p className="text-xs text-slate-400">Select a state or pin to inspect locality gaps.</p>
               )}
             </div>
           </div>
-
-          {/* Analytics Charts Row */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                Active Team vs. Target by Hub
-              </h3>
-              <div className="h-[240px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={hubChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    <Bar dataKey="Active" fill="#0d9488" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="Target" fill="#2563eb" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="Shortfall" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                Role Distribution
-              </h3>
-              <div className="h-[240px]">
-                {rolePieData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={rolePieData} dataKey="value" nameKey="name" innerRadius={50} outerRadius={80} paddingAngle={3}>
-                        {rolePieData.map((_, i) => (
-                          <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip />
-                      <Legend wrapperStyle={{ fontSize: 11 }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                    Sync ODK submissions to view role breakdown
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {timelineData.length > 0 && (
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                Live ODK Submissions Over Time
-              </h3>
-              <div className="h-[200px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={timelineData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
-                    <Tooltip />
-                    <Area type="monotone" dataKey="Submissions" stroke="#0f766e" fill="#99f6e4" strokeWidth={2} />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
-      {/* VIEW 2: Hub -> State -> Locality Gap Matrix */}
+      {/* VIEW 2: Deep BI Analytics */}
+      {subView === 'analytics' && (
+        <OdkExecutiveAnalyticsPanel
+          bi={bi}
+          analysis={analysis}
+          activeHubFilter={hubFilter}
+          activeStateFilter={stateFilter}
+          onSelectHub={h => { setHubFilter(h); setStateFilter('__all__'); }}
+          onSelectState={s => setStateFilter(s)}
+        />
+      )}
+
+      {/* VIEW 3: Deployment Readiness & Data Quality */}
+      {subView === 'readiness' && (
+        <OdkReadinessQualityPanel bi={bi} onInspectRecord={setSelectedRecord} />
+      )}
+
+      {/* VIEW 4: Hub -> State -> Locality Gap Matrix */}
       {subView === 'matrix' && (
         <div className="space-y-3">
           <div className="flex items-center justify-end gap-2 text-xs">
             <button
               type="button"
               onClick={() => {
-                setExpandedHubs(Object.fromEntries(hubs.map(h => [h.id, true])));
+                setExpandedHubs(Object.fromEntries(effectiveHubs.map(h => [h.id, true])));
                 setExpandedStates(Object.fromEntries(sudanStates.map(s => [s.id, true])));
               }}
               className="text-indigo-600 hover:underline font-medium"
@@ -974,7 +1031,7 @@ function OdkDashboardInner({
         </div>
       )}
 
-      {/* VIEW 3 & 4: Personnel Roster / Live Submissions Table */}
+      {/* VIEW 5 & 6: Personnel Roster / Live Submissions Table */}
       {(subView === 'roster' || subView === 'submissions') && (
         <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
@@ -982,11 +1039,11 @@ function OdkDashboardInner({
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
                 <tr>
                   <th className="text-left px-4 py-2.5 font-semibold">Full Name</th>
-                  <th className="text-left px-3 py-2.5 font-semibold">Hub</th>
+                  <th className="text-left px-3 py-2.5 font-semibold">Area Office</th>
                   <th className="text-left px-3 py-2.5 font-semibold">State</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Locality</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Role</th>
-                  <th className="text-left px-3 py-2.5 font-semibold">Gender</th>
+                  <th className="text-center px-3 py-2.5 font-semibold">Readiness</th>
                   <th className="text-left px-3 py-2.5 font-semibold">{subView === 'submissions' ? 'Submitted' : 'Updated'}</th>
                   <th className="text-right px-4 py-2.5 font-semibold">Record</th>
                 </tr>
@@ -995,34 +1052,45 @@ function OdkDashboardInner({
                 {filteredDirectory.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
-                      {primaryRecords.length === 0
+                      {rawPrimary.length === 0
                         ? 'No ODK records synced yet.'
                         : 'No records match your current filters.'}
                     </td>
                   </tr>
                 ) : (
-                  filteredDirectory.slice(0, 300).map(rec => (
-                    <tr key={rec.id} className="hover:bg-slate-50">
-                      <td className="px-4 py-2.5 font-semibold text-slate-800">{rec.full_name ?? '—'}</td>
-                      <td className="px-3 py-2.5 text-slate-600">{rec.resolvedHubName}</td>
-                      <td className="px-3 py-2.5 text-slate-700">{rec.resolvedStateName}</td>
-                      <td className="px-3 py-2.5 text-slate-700">{rec.resolvedLocalityName}</td>
-                      <td className="px-3 py-2.5 text-slate-600">{rec.role ?? '—'}</td>
-                      <td className="px-3 py-2.5 text-slate-600">{rec.gender ?? '—'}</td>
-                      <td className="px-3 py-2.5 text-slate-500">
-                        {rec.timestamp ? new Date(rec.timestamp).toLocaleDateString() : '—'}
-                      </td>
-                      <td className="px-4 py-2.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedRecord(rec)}
-                          className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-semibold"
-                        >
-                          <Eye className="w-3.5 h-3.5" />View
-                        </button>
-                      </td>
-                    </tr>
-                  ))
+                  filteredDirectory.slice(0, 300).map(rec => {
+                    const readiness = bi.readiness.byRecordId.get(rec.id);
+                    return (
+                      <tr key={rec.id} className="hover:bg-slate-50">
+                        <td className="px-4 py-2.5 font-semibold text-slate-800">{rec.full_name ?? '—'}</td>
+                        <td className="px-3 py-2.5 text-slate-600">{rec.resolvedHubName}</td>
+                        <td className="px-3 py-2.5 text-slate-700">{rec.resolvedStateName}</td>
+                        <td className="px-3 py-2.5 text-slate-700">{rec.resolvedLocalityName}</td>
+                        <td className="px-3 py-2.5 text-slate-600">{rec.role ?? '—'}</td>
+                        <td className="px-3 py-2.5 text-center">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                            readiness?.isReady
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}>
+                            {readiness ? `${readiness.scorePct}%` : '—'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-500">
+                          {rec.timestamp ? new Date(rec.timestamp).toLocaleDateString() : '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedRecord(rec)}
+                            className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-semibold"
+                          >
+                            <Eye className="w-3.5 h-3.5" />View
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1030,11 +1098,11 @@ function OdkDashboardInner({
         </div>
       )}
 
-      {/* VIEW 5: Uploaded Form Documents & Media */}
+      {/* VIEW 7: Uploaded Form Documents & Media */}
       {subView === 'documents' && (
         <OdkDocumentsPanel
           configSlug={config?.slug ?? 'field_team_2027'}
-          submissions={submissionAnalysis.resolvedRecords}
+          submissions={crossFilteredSubmissions}
         />
       )}
 

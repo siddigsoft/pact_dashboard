@@ -598,8 +598,8 @@ export function computeCoverageGaps(
   }
 
   const totalPersonnel = resolvedRecords.length;
-  const totalTarget = allLocalities.reduce((s, l) => s + l.targetTotal, 0);
-  const totalShortfall = allLocalities.reduce((s, l) => s + l.shortfall, 0);
+  const totalTarget = allStates.reduce((s, st) => s + st.targetTotal, 0);
+  const totalShortfall = allStates.reduce((s, st) => s + st.shortfall, 0);
   const coveredLocalities = allLocalities.filter(l => l.status === 'covered').length;
   const understaffedLocalities = allLocalities.filter(l => l.status === 'understaffed').length;
   const criticalGapLocalities = allLocalities.filter(l => l.status === 'critical_gap').length;
@@ -726,6 +726,26 @@ export async function exportOdkGapReportExcel(
       }
     });
   }
+
+  // Bold TOTAL / OVERALL summary row
+  const totRow = summaryWs.addRow([
+    'TOTAL / OVERALL',
+    `${analysis.states.length} States`,
+    analysis.totals.totalPersonnel,
+    analysis.totals.totalTarget,
+    analysis.totals.totalShortfall,
+    `${analysis.totals.overallCoveragePct}%`,
+    analysis.totals.coveredLocalities,
+    analysis.totals.understaffedLocalities,
+    analysis.totals.criticalGapLocalities,
+  ]);
+  totRow.height = 22;
+  totRow.eachCell((c, idx) => {
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+    c.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: navy } };
+    c.alignment = { vertical: 'middle', horizontal: idx <= 2 ? 'left' : 'center' };
+    c.border = thinBorder;
+  });
 
   // Sheet 2: Locality Gap Matrix (all 189 localities)
   const locWs = wb.addWorksheet('Locality Gap Matrix', { views: [{ showGridLines: false }] });
