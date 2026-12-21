@@ -582,6 +582,9 @@
     if (canSeeAnalytics && !isHidden('/analytics')) {
       analyticsItems.push({ id: 'analytics-hub', title: "Analytics Hub", url: "/analytics", icon: BarChart3, priority: 1, isPinned: isPinned('/analytics') });
     }
+    if (canSeeAnalytics && !isHidden('/odk-dashboard')) {
+      analyticsItems.push({ id: 'odk-dashboard', title: "ODK Dashboard", url: "/odk-dashboard", icon: MapPin, priority: 2, isPinned: isPinned('/odk-dashboard') });
+    }
     if (analyticsItems.length) groups.push({ id: 'analytics-hub-group', label: 'Analytics', order: 6.1, items: analyticsItems, parentGroup: 'analytics' } as any);
 
     // â”€â”€ 10. Administration â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
