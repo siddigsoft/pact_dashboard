@@ -3,13 +3,14 @@ import { MapContainer, TileLayer, GeoJSON, CircleMarker, Popup } from 'react-lea
 import type { Layer, PathOptions } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { sudanStateBoundaries } from '@/data/sudanGeoJSON';
-import type { ResolvedPersonnelRecord, StateGapRow } from './odkFieldTeamUtils';
+import type { OdkHubConfig, ResolvedPersonnelRecord, StateGapRow } from './odkFieldTeamUtils';
 
 export type MapColorMode = 'status' | 'hub' | 'role';
 
 interface OdkCoverageMapProps {
   states: StateGapRow[];
   records: ResolvedPersonnelRecord[];
+  customHubs?: OdkHubConfig[];
   selectedStateId: string | null;
   onSelectState: (stateId: string) => void;
 }
@@ -114,9 +115,16 @@ export function extractRecordCoordinates(rec: ResolvedPersonnelRecord): { coords
   return null;
 }
 
-export function OdkCoverageMap({ states, records, selectedStateId, onSelectState }: OdkCoverageMapProps) {
+export function OdkCoverageMap({ states, records, customHubs, selectedStateId, onSelectState }: OdkCoverageMapProps) {
   const [colorMode, setColorMode] = useState<MapColorMode>('hub');
   const stateMap = useMemo(() => new Map(states.map(s => [s.stateId, s])), [states]);
+
+  const hubPalette = useMemo(() => {
+    if (customHubs && customHubs.length > 0) {
+      return Object.fromEntries(customHubs.map(h => [h.id, { fill: h.color, label: h.name }]));
+    }
+    return HUB_COLORS;
+  }, [customHubs]);
 
   const mapMarkers = useMemo(() => {
     const list: Array<{ rec: ResolvedPersonnelRecord; coords: [number, number]; isExactGps: boolean; color: string }> = [];
@@ -125,7 +133,7 @@ export function OdkCoverageMap({ states, records, selectedStateId, onSelectState
       if (!loc) continue;
       let color = '#2563eb';
       if (colorMode === 'hub') {
-        color = (rec.resolvedHubId && HUB_COLORS[rec.resolvedHubId]?.fill) || '#64748b';
+        color = (rec.resolvedHubId && hubPalette[rec.resolvedHubId]?.fill) || '#64748b';
       } else if (colorMode === 'role') {
         color = ROLE_COLORS[rec.roleBucket].fill;
       } else {
@@ -135,11 +143,11 @@ export function OdkCoverageMap({ states, records, selectedStateId, onSelectState
       list.push({ rec, coords: loc.coords, isExactGps: loc.isExactGps, color });
     }
     return list;
-  }, [records, colorMode, stateMap]);
+  }, [records, colorMode, stateMap, hubPalette]);
 
   const mapKey = useMemo(
-    () => `${colorMode}-${selectedStateId ?? 'all'}-${states.map(s => `${s.stateId}:${s.actualTotal}:${s.status}`).join('|')}`,
-    [colorMode, states, selectedStateId],
+    () => `${colorMode}-${selectedStateId ?? 'all'}-${Object.entries(hubPalette).map(([k, v]) => `${k}:${v.fill}`).join(',')}-${states.map(s => `${s.stateId}:${s.hubId}:${s.actualTotal}:${s.status}`).join('|')}`,
+    [colorMode, states, selectedStateId, hubPalette],
   );
 
   const styleFeature = (feature: any): PathOptions => {
@@ -147,7 +155,7 @@ export function OdkCoverageMap({ states, records, selectedStateId, onSelectState
     const row = id ? stateMap.get(id) : undefined;
     const isSelected = id === selectedStateId;
     if (colorMode === 'hub' && row) {
-      const hubFill = HUB_COLORS[row.hubId]?.fill ?? '#64748b';
+      const hubFill = hubPalette[row.hubId]?.fill ?? '#64748b';
       return {
         fillColor: hubFill,
         fillOpacity: isSelected ? 0.45 : 0.22,
@@ -279,7 +287,7 @@ export function OdkCoverageMap({ states, records, selectedStateId, onSelectState
               </span>
             ))}
           {colorMode === 'hub' &&
-            Object.values(HUB_COLORS).map(c => (
+            Object.values(hubPalette).map(c => (
               <span key={c.label} className="inline-flex items-center gap-1.5 text-slate-700 font-medium">
                 <span className="w-3 h-3 rounded-full border border-white shadow-sm" style={{ backgroundColor: c.fill }} />
                 {c.label}

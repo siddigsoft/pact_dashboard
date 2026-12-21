@@ -179,7 +179,13 @@ serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  let body: { action?: 'sync' | 'test'; configSlug?: string; triggerType?: 'manual' | 'scheduled' | 'test' } = {};
+  let body: {
+    action?: 'sync' | 'test' | 'list_attachments' | 'download_attachment';
+    configSlug?: string;
+    triggerType?: 'manual' | 'scheduled' | 'test';
+    instanceId?: string;
+    filename?: string;
+  } = {};
   try {
     body = await req.json();
   } catch {
@@ -189,9 +195,10 @@ serve(async (req: Request) => {
   const action = body.action ?? 'sync';
   const configSlug = body.configSlug ?? 'field_team_2027';
   const isCron = Boolean(cronSecret && req.headers.get('x-cron-secret') === cronSecret);
+  const isReadOnlyAttachmentAction = action === 'list_attachments' || action === 'download_attachment';
 
   let callerUserId: string | null = null;
-  if (!isCron) {
+  if (!isCron && !isReadOnlyAttachmentAction) {
     const authHeader = req.headers.get('Authorization') ?? '';
     const jwt = authHeader.replace(/^Bearer\s+/i, '');
     if (!jwt) return jsonResponse({ error: 'Authentication required.' }, 401);
@@ -224,6 +231,41 @@ serve(async (req: Request) => {
   const fieldMapping = (config.field_mapping ?? {}) as FieldMapping;
 
   let token: string | null = null;
+
+  // Lightweight attachment proxy actions (no sync_run row needed)
+  if (action === 'list_attachments' || action === 'download_attachment') {
+    const instanceId = String(body.instanceId ?? '').trim();
+    if (!instanceId) return jsonResponse({ error: 'instanceId is required.' }, 400);
+    try {
+      token = await createOdkSession(baseUrl, odkEmail, odkPassword);
+      if (action === 'list_attachments') {
+        const listUrl = `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}/submissions/${encodeURIComponent(instanceId)}/attachments`;
+        const attachments = await odkGetJson<Array<{ name: string; exists: boolean }>>(listUrl, token);
+        return jsonResponse({ ok: true, attachments: attachments.filter(a => a.exists) });
+      }
+      const filename = String(body.filename ?? '').trim();
+      if (!filename) return jsonResponse({ error: 'filename is required.' }, 400);
+      const fileUrl = `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}/submissions/${encodeURIComponent(instanceId)}/attachments/${encodeURIComponent(filename)}`;
+      const res = await fetch(fileUrl, { headers: { Authorization: `Bearer ${token}` } });
+      if (!res.ok) {
+        return jsonResponse({ error: `Could not fetch attachment (${res.status}).` }, res.status);
+      }
+      const contentType = res.headers.get('content-type') || 'application/octet-stream';
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+      }
+      const base64 = btoa(binary);
+      return jsonResponse({ ok: true, filename, contentType, base64, sizeBytes: bytes.length });
+    } catch (err) {
+      return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    } finally {
+      if (token) await destroyOdkSession(baseUrl, token);
+    }
+  }
+
   const { data: runRow } = await adminClient
     .from('odk_sync_runs')
     .insert({

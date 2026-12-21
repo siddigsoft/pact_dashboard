@@ -3,6 +3,7 @@ import {
   classifyGender,
   classifyRole,
   computeCoverageGaps,
+  extractSubmissionDocuments,
   resolvePersonnelRecord,
   resolveSudanLocality,
   resolveSudanState,
@@ -94,5 +95,50 @@ describe('ODK Field Team geography normalization & gap analysis', () => {
     expect(sawakin.actualTotal).toBe(0);
     expect(sawakin.status).toBe('critical_gap');
     expect(analysis.totals.criticalGapLocalities).toBe(analysis.totals.totalLocalities - 2);
+  });
+
+  it('respects custom ODK Hubs, state assignments, and state-level targets', () => {
+    const records = [
+      makeRec({ id: '1', state_raw: 'Red Sea', locality_raw: 'Port Sudan', role: 'Supervisor' }),
+      makeRec({ id: '2', state_raw: 'Red Sea', locality_raw: 'Port Sudan', role: 'Enumerator' }),
+    ];
+    const customHubs = [
+      { id: 'port-sudan-ops', name: 'Port Sudan Ops Hub', color: '#0d9488', states: ['red-sea', 'kassala'] },
+    ];
+    const analysis = computeCoverageGaps(records, [], {
+      customHubs,
+      stateTargets: { 'red-sea': 10, kassala: 4 },
+    });
+
+    expect(analysis.hubs).toHaveLength(1);
+    expect(analysis.hubs[0].hubName).toBe('Port Sudan Ops Hub');
+    expect(analysis.hubs[0].targetTotal).toBe(14);
+    expect(analysis.hubs[0].shortfall).toBe(12);
+
+    const redSea = analysis.states.find(s => s.stateId === 'red-sea')!;
+    expect(redSea.actualTotal).toBe(2);
+    expect(redSea.targetTotal).toBe(10);
+    expect(redSea.shortfall).toBe(8);
+    expect(redSea.status).toBe('understaffed');
+  });
+
+  it('extracts uploaded images, PDFs, and documents from nested ODK submission raw_data', () => {
+    const rec = resolvePersonnelRecord(
+      makeRec({
+        id: 'sub-1',
+        source: 'submission',
+        external_id: 'uuid:abc-123',
+        raw_data: {
+          personal: { id_photo: '1700001_id.jpg', cv_file: 'resume_2027.pdf' },
+          signed_contract: 'contract.docx',
+          notes: 'plain text not a filename',
+        },
+      }),
+    );
+    const docs = extractSubmissionDocuments([rec]);
+    expect(docs).toHaveLength(3);
+    expect(docs.find(d => d.filename === '1700001_id.jpg')?.kind).toBe('image');
+    expect(docs.find(d => d.filename === 'resume_2027.pdf')?.kind).toBe('pdf');
+    expect(docs.find(d => d.filename === 'contract.docx')?.kind).toBe('document');
   });
 });

@@ -9,6 +9,39 @@ import {
   type SudanState,
 } from '@/data/sudanStates';
 
+export interface OdkHubConfig {
+  id: string;
+  name: string;
+  color: string;
+  states: string[];
+}
+
+export const DEFAULT_ODK_HUB_COLORS: Record<string, string> = {
+  'country-office': '#2563eb',
+  'kassala-hub': '#0d9488',
+  'kosti-hub': '#d97706',
+  'forchana-hub': '#9333ea',
+  'dongola-hub': '#e11d48',
+};
+
+export function getEffectiveOdkHubs(config: OdkSyncConfig | null | undefined): OdkHubConfig[] {
+  const raw = config?.hub_config;
+  if (Array.isArray(raw) && raw.length > 0) {
+    return raw.map((h, idx) => ({
+      id: String(h.id || `hub-${idx + 1}`),
+      name: String(h.name || `Hub ${idx + 1}`),
+      color: String(h.color || '#2563eb'),
+      states: Array.isArray(h.states) ? h.states.map(String) : [],
+    }));
+  }
+  return hubs.map(h => ({
+    id: h.id,
+    name: h.name,
+    color: DEFAULT_ODK_HUB_COLORS[h.id] ?? '#2563eb',
+    states: [...h.states],
+  }));
+}
+
 export interface OdkSyncConfig {
   id: string;
   slug: string;
@@ -23,6 +56,8 @@ export interface OdkSyncConfig {
   auto_sync_interval_minutes: number;
   field_mapping: Record<string, string>;
   discovered_fields: string[];
+  hub_config?: OdkHubConfig[];
+  state_targets?: Record<string, number>;
   last_sync_at: string | null;
   last_sync_status: 'success' | 'partial' | 'error' | null;
   last_sync_message: string | null;
@@ -327,14 +362,36 @@ export function resolvePersonnelRecord(record: OdkPersonnelRecord): ResolvedPers
 export function computeCoverageGaps(
   records: OdkPersonnelRecord[],
   targets: OdkTargetRecord[],
+  options?: { customHubs?: OdkHubConfig[]; stateTargets?: Record<string, number> },
 ): CoverageGapAnalysis {
-  const resolvedRecords = records.map(resolvePersonnelRecord);
+  const activeHubs: OdkHubConfig[] =
+    options?.customHubs && options.customHubs.length > 0
+      ? options.customHubs
+      : getEffectiveOdkHubs(null);
+  const stateTargets = options?.stateTargets ?? {};
+
+  // Build state -> custom hub lookup so reassigning a state updates everything
+  const stateToHub = new Map<string, OdkHubConfig>();
+  for (const h of activeHubs) {
+    for (const sId of h.states) stateToHub.set(sId, h);
+  }
+
+  const resolvedRecords = records.map(r => {
+    const base = resolvePersonnelRecord(r);
+    if (base.resolvedStateId && stateToHub.has(base.resolvedStateId)) {
+      const customHub = stateToHub.get(base.resolvedStateId)!;
+      return { ...base, resolvedHubId: customHub.id, resolvedHubName: customHub.name };
+    }
+    return base;
+  });
+
   const targetMap = new Map<string, OdkTargetRecord>();
   for (const t of targets) {
     targetMap.set(`${t.state_id}::${t.locality_id}`, t);
   }
 
   const byLocality = new Map<string, ResolvedPersonnelRecord[]>();
+  const byStateOnly = new Map<string, ResolvedPersonnelRecord[]>();
   const unmatchedRecords: ResolvedPersonnelRecord[] = [];
 
   for (const rec of resolvedRecords) {
@@ -343,6 +400,10 @@ export function computeCoverageGaps(
       const list = byLocality.get(key) ?? [];
       list.push(rec);
       byLocality.set(key, list);
+    } else if (rec.resolvedStateId) {
+      const list = byStateOnly.get(rec.resolvedStateId) ?? [];
+      list.push(rec);
+      byStateOnly.set(rec.resolvedStateId, list);
     } else {
       unmatchedRecords.push(rec);
     }
@@ -352,7 +413,7 @@ export function computeCoverageGaps(
   const allStates: StateGapRow[] = [];
   const hubRows: HubGapRow[] = [];
 
-  for (const hub of hubs) {
+  for (const hub of activeHubs) {
     const hubStates: StateGapRow[] = [];
 
     for (const stateId of hub.states) {
@@ -409,18 +470,28 @@ export function computeCoverageGaps(
         allLocalities.push(row);
       }
 
-      const stActual = stateLocalities.reduce((s, l) => s + l.actualTotal, 0);
-      const stTarget = stateLocalities.reduce((s, l) => s + l.targetTotal, 0);
-      const stShortfall = stateLocalities.reduce((s, l) => s + l.shortfall, 0);
+      const stateExtraRecs = byStateOnly.get(st.id) ?? [];
+      const stActual = stateLocalities.reduce((s, l) => s + l.actualTotal, 0) + stateExtraRecs.length;
+      const locTargetSum = stateLocalities.reduce((s, l) => s + l.targetTotal, 0);
+      const stateTargetOverride = Math.max(0, Number(stateTargets[st.id] ?? 0) || 0);
+      const stTarget = stateTargetOverride > 0 ? Math.max(stateTargetOverride, locTargetSum) : locTargetSum;
+      const stShortfall =
+        stateTargetOverride > 0
+          ? Math.max(0, stTarget - stActual)
+          : stateLocalities.reduce((s, l) => s + l.shortfall, 0);
       const coveredLocs = stateLocalities.filter(l => l.status === 'covered').length;
       const understaffedLocs = stateLocalities.filter(l => l.status === 'understaffed').length;
       const criticalLocs = stateLocalities.filter(l => l.status === 'critical_gap').length;
       const stStatus: CoverageStatus =
         stActual === 0
           ? 'critical_gap'
-          : criticalLocs > 0 || understaffedLocs > 0
-            ? 'understaffed'
-            : 'covered';
+          : stateTargetOverride > 0
+            ? stActual >= stTarget
+              ? 'covered'
+              : 'understaffed'
+            : criticalLocs > 0 || understaffedLocs > 0
+              ? 'understaffed'
+              : 'covered';
       const stPct =
         stTarget > 0
           ? Math.min(100, Math.round((stActual / stTarget) * 100))
@@ -443,11 +514,11 @@ export function computeCoverageGaps(
         understaffedLocalities: understaffedLocs,
         criticalGapLocalities: criticalLocs,
         totalLocalities: stateLocalities.length,
-        supervisors: stateLocalities.reduce((s, l) => s + l.supervisors, 0),
-        coordinators: stateLocalities.reduce((s, l) => s + l.coordinators, 0),
-        enumerators: stateLocalities.reduce((s, l) => s + l.enumerators, 0),
-        maleCount: stateLocalities.reduce((s, l) => s + l.maleCount, 0),
-        femaleCount: stateLocalities.reduce((s, l) => s + l.femaleCount, 0),
+        supervisors: stateLocalities.reduce((s, l) => s + l.supervisors, 0) + stateExtraRecs.filter(r => r.roleBucket === 'supervisor').length,
+        coordinators: stateLocalities.reduce((s, l) => s + l.coordinators, 0) + stateExtraRecs.filter(r => r.roleBucket === 'coordinator').length,
+        enumerators: stateLocalities.reduce((s, l) => s + l.enumerators, 0) + stateExtraRecs.filter(r => r.roleBucket === 'enumerator').length,
+        maleCount: stateLocalities.reduce((s, l) => s + l.maleCount, 0) + stateExtraRecs.filter(r => r.genderBucket === 'male').length,
+        femaleCount: stateLocalities.reduce((s, l) => s + l.femaleCount, 0) + stateExtraRecs.filter(r => r.genderBucket === 'female').length,
         localities: stateLocalities,
       };
       hubStates.push(stateRow);
@@ -858,4 +929,65 @@ export async function invokeOdkSyncFunction(
     }
   }
   return { data: null, errorMessage: lastError };
+}
+
+// ---------------------------------------------------------------------------
+// ODK Form Uploaded Documents & Media Extractor
+// ---------------------------------------------------------------------------
+
+export interface OdkSubmissionDocument {
+  id: string;
+  instanceId: string;
+  record: ResolvedPersonnelRecord;
+  fieldName: string;
+  filename: string;
+  kind: 'image' | 'pdf' | 'document';
+}
+
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|bmp)$/i;
+const PDF_EXT_RE = /\.pdf$/i;
+const DOC_EXT_RE = /\.(pdf|jpe?g|png|webp|gif|bmp|docx?|xlsx?|pptx?|csv|txt|zip)$/i;
+
+export function classifyDocKind(filename: string): 'image' | 'pdf' | 'document' {
+  if (IMAGE_EXT_RE.test(filename)) return 'image';
+  if (PDF_EXT_RE.test(filename)) return 'pdf';
+  return 'document';
+}
+
+export function extractSubmissionDocuments(records: ResolvedPersonnelRecord[]): OdkSubmissionDocument[] {
+  const docs: OdkSubmissionDocument[] = [];
+  const seen = new Set<string>();
+
+  for (const rec of records) {
+    const instanceId = rec.external_id;
+    const walk = (obj: unknown, prefix: string) => {
+      if (!obj || typeof obj !== 'object') return;
+      for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+        if (k === '__system' || k.startsWith('@odata')) continue;
+        const path = prefix ? `${prefix}.${k}` : k;
+        if (typeof v === 'string') {
+          const val = v.trim();
+          if (val.length > 3 && val.length < 240 && !val.includes(' ') && DOC_EXT_RE.test(val)) {
+            const dedupeKey = `${instanceId}::${val}`;
+            if (!seen.has(dedupeKey)) {
+              seen.add(dedupeKey);
+              docs.push({
+                id: dedupeKey,
+                instanceId,
+                record: rec,
+                fieldName: path,
+                filename: val,
+                kind: classifyDocKind(val),
+              });
+            }
+          }
+        } else if (v && typeof v === 'object') {
+          walk(v, path);
+        }
+      }
+    };
+    walk(rec.raw_data ?? {}, '');
+  }
+
+  return docs;
 }

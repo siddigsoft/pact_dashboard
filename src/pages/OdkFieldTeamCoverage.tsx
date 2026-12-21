@@ -13,6 +13,7 @@ import {
   Eye,
   FileSpreadsheet,
   FileText,
+  FolderOpen,
   Globe2,
   Loader2,
   MapPin,
@@ -52,6 +53,8 @@ import {
   computeCoverageGaps,
   exportOdkGapReportExcel,
   exportOdkGapReportPdf,
+  extractSubmissionDocuments,
+  getEffectiveOdkHubs,
   invokeOdkSyncFunction,
   type CoverageStatus,
   type LocalityGapRow,
@@ -64,8 +67,10 @@ import {
 import { OdkCoverageMap } from '@/components/field-ops/OdkCoverageMap';
 import { OdkTargetManagerDialog } from '@/components/field-ops/OdkTargetManagerDialog';
 import { OdkSyncSettingsDialog } from '@/components/field-ops/OdkSyncSettingsDialog';
+import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetConfigDialog';
+import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
 
-type SubView = 'overview' | 'matrix' | 'roster' | 'submissions';
+type SubView = 'overview' | 'matrix' | 'roster' | 'submissions' | 'documents';
 
 const STATUS_BADGE: Record<CoverageStatus, { label: string; cls: string }> = {
   covered: { label: 'Covered', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -127,6 +132,7 @@ function OdkDashboardInner({
   const [selectedMapStateId, setSelectedMapStateId] = useState<string | null>(null);
   const [selectedLocality, setSelectedLocality] = useState<LocalityGapRow | null>(null);
   const [selectedRecord, setSelectedRecord] = useState<ResolvedPersonnelRecord | null>(null);
+  const [hubTargetsOpen, setHubTargetsOpen] = useState(false);
   const [targetsOpen, setTargetsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
@@ -289,9 +295,21 @@ function OdkDashboardInner({
   const submissions = submissionsQuery.data ?? [];
   const primaryRecords = entities.length > 0 ? entities : submissions;
   const targets = targetsQuery.data ?? [];
+  const effectiveHubs = useMemo(() => getEffectiveOdkHubs(config), [config]);
+  const stateTargetsMap = useMemo(() => config?.state_targets ?? {}, [config]);
 
-  const analysis = useMemo(() => computeCoverageGaps(primaryRecords, targets), [primaryRecords, targets]);
-  const submissionAnalysis = useMemo(() => computeCoverageGaps(submissions, targets), [submissions, targets]);
+  const analysis = useMemo(
+    () => computeCoverageGaps(primaryRecords, targets, { customHubs: effectiveHubs, stateTargets: stateTargetsMap }),
+    [primaryRecords, targets, effectiveHubs, stateTargetsMap],
+  );
+  const submissionAnalysis = useMemo(
+    () => computeCoverageGaps(submissions, targets, { customHubs: effectiveHubs, stateTargets: stateTargetsMap }),
+    [submissions, targets, effectiveHubs, stateTargetsMap],
+  );
+  const documentCount = useMemo(
+    () => extractSubmissionDocuments(submissionAnalysis.resolvedRecords).length,
+    [submissionAnalysis.resolvedRecords],
+  );
 
   // Charts data
   const hubChartData = useMemo(
@@ -412,9 +430,9 @@ function OdkDashboardInner({
 
   const statesForHub = useMemo(() => {
     if (hubFilter === '__all__') return sudanStates;
-    const h = hubs.find(item => item.id === hubFilter);
+    const h = effectiveHubs.find(item => item.id === hubFilter);
     return h ? sudanStates.filter(s => h.states.includes(s.id)) : sudanStates;
-  }, [hubFilter]);
+  }, [hubFilter, effectiveHubs]);
 
   const filteredDirectory = useMemo(() => {
     const sourceList = subView === 'submissions' ? submissionAnalysis.resolvedRecords : analysis.resolvedRecords;
@@ -505,11 +523,11 @@ function OdkDashboardInner({
                   type="button"
                   size="sm"
                   variant="secondary"
-                  onClick={() => setTargetsOpen(true)}
+                  onClick={() => setHubTargetsOpen(true)}
                   className="bg-white/15 hover:bg-white/25 text-white border border-white/20 gap-1.5 h-8 text-xs"
-                  data-testid="btn-odk-targets"
+                  data-testid="btn-odk-hubs-targets"
                 >
-                  <Target className="w-3.5 h-3.5" />Targets
+                  <Target className="w-3.5 h-3.5" />Hubs &amp; Targets
                 </Button>
                 <Button
                   type="button"
@@ -632,9 +650,10 @@ function OdkDashboardInner({
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'overview' as const, label: 'Live Map & Charts', icon: Globe2 },
-            { id: 'matrix' as const, label: 'Gap Matrix', icon: BarChart3 },
+            { id: 'matrix' as const, label: 'Hub & State Matrix', icon: BarChart3 },
             { id: 'roster' as const, label: `Personnel (${entities.length || submissions.length})`, icon: Users },
             { id: 'submissions' as const, label: `Submissions (${submissions.length})`, icon: FileText },
+            { id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen },
           ].map(t => {
             const Icon = t.icon;
             const active = subView === t.id;
@@ -668,7 +687,7 @@ function OdkDashboardInner({
             <SelectTrigger className="w-[150px] h-8 text-xs"><SelectValue placeholder="All Hubs" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="__all__">All Hubs</SelectItem>
-              {hubs.map(h => <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>)}
+              {effectiveHubs.map(h => <SelectItem key={h.id} value={h.id}>{h.name}</SelectItem>)}
             </SelectContent>
           </Select>
           <Select value={stateFilter} onValueChange={setStateFilter}>
@@ -700,6 +719,7 @@ function OdkDashboardInner({
               <OdkCoverageMap
                 states={analysis.states}
                 records={analysis.resolvedRecords}
+                customHubs={effectiveHubs}
                 selectedStateId={activeMapState?.stateId ?? null}
                 onSelectState={setSelectedMapStateId}
               />
@@ -1010,6 +1030,14 @@ function OdkDashboardInner({
         </div>
       )}
 
+      {/* VIEW 5: Uploaded Form Documents & Media */}
+      {subView === 'documents' && (
+        <OdkDocumentsPanel
+          configSlug={config?.slug ?? 'field_team_2027'}
+          submissions={submissionAnalysis.resolvedRecords}
+        />
+      )}
+
       {/* Locality Detail Modal */}
       {selectedLocality && (
         <Dialog open onOpenChange={() => setSelectedLocality(null)}>
@@ -1079,6 +1107,15 @@ function OdkDashboardInner({
       {/* Admin Dialogs (never rendered in publicMode) */}
       {!publicMode && (
         <>
+          <OdkHubTargetConfigDialog
+            open={hubTargetsOpen}
+            onOpenChange={setHubTargetsOpen}
+            config={config}
+            states={analysis.states}
+            userId={userId}
+            onSaved={invalidateAll}
+            onOpenLocalityTargets={() => setTargetsOpen(true)}
+          />
           <OdkTargetManagerDialog
             open={targetsOpen}
             onOpenChange={setTargetsOpen}
