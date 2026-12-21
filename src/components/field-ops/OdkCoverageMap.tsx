@@ -1,267 +1,362 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { MapContainer, TileLayer, GeoJSON, Marker, Popup, CircleMarker, Tooltip as LeafletTooltip, useMap } from 'react-leaflet';
-import L, { type Layer, type PathOptions } from 'leaflet';
+import {
+  MapContainer,
+  TileLayer,
+  GeoJSON,
+  Marker,
+  CircleMarker,
+  Popup,
+  Tooltip,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet';
+import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   Activity,
+  CheckCircle2,
   Crosshair,
   Eye,
+  EyeOff,
   Filter,
   Globe2,
   Layers,
   Map as MapIcon,
   MapPin,
+  MapPinPlus,
   Maximize2,
   Minimize2,
   Moon,
+  Mountain,
   Navigation,
   PanelRightClose,
   PanelRightOpen,
-  Radio,
+  RotateCcw,
   Satellite,
   Search,
-  ShieldCheck,
-  Tag,
+  SlidersHorizontal,
+  Trash2,
   X,
 } from 'lucide-react';
-import { sudanStateBoundaries } from '@/data/sudanGeoJSON';
-import type { LocalityGapRow, OdkHubConfig, ResolvedPersonnelRecord, StateGapRow } from './odkFieldTeamUtils';
-import type { RecordReadiness } from './odkAnalyticsEngine';
+import { sudanRealStateBoundaries } from '@/data/sudanRealBoundaries';
+import type {
+  CoverageStatus,
+  LocalityGapRow,
+  OdkHubConfigItem,
+  ResolvedPersonnelRecord,
+  StateGapSummary,
+} from './odkFieldTeamUtils';
+import type { ReadinessItem } from './odkAnalyticsEngine';
 
-export type MapColorMode = 'hub' | 'role' | 'status';
-export type MapBasemap = 'streets' | 'light' | 'dark' | 'satellite';
-
-interface OdkCoverageMapProps {
-  states: StateGapRow[];
-  records: ResolvedPersonnelRecord[];
-  customHubs?: OdkHubConfig[];
-  activeHubFilter?: string;
-  activeStateFilter?: string;
-  selectedStateId: string | null;
-  readinessByRecordId?: Map<string, RecordReadiness>;
-  onSelectState: (stateId: string) => void;
-  onSelectHub?: (hubId: string) => void;
-  onInspectRecord?: (rec: ResolvedPersonnelRecord) => void;
-  onInspectLocality?: (loc: LocalityGapRow) => void;
+function readRawField(raw: Record<string, unknown>, path: string): unknown {
+  if (!raw || typeof raw !== 'object') return undefined;
+  if (path in raw) return raw[path];
+  const parts = path.split('.');
+  let cur: unknown = raw;
+  for (const part of parts) {
+    if (cur && typeof cur === 'object' && part in (cur as Record<string, unknown>)) {
+      cur = (cur as Record<string, unknown>)[part];
+    } else {
+      return undefined;
+    }
+  }
+  return cur;
 }
 
-const BASEMAPS: Record<MapBasemap, { label: string; url: string; attribution: string; maxZoom: number }> = {
-  streets: {
-    label: 'Streets',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19,
-  },
+export type MapColorMode = 'hub' | 'status' | 'readiness' | 'density' | 'role';
+export type MapBasemap = 'light' | 'streets' | 'topo' | 'dark' | 'satellite';
+export type LabelStyle = 'pills' | 'minimal' | 'off';
+
+interface CustomMapPin {
+  id: string;
+  lat: number;
+  lng: number;
+  label: string;
+  category: 'office' | 'alert' | 'priority' | 'note';
+  createdAt: string;
+}
+
+const CUSTOM_PINS_STORAGE_KEY = 'pact_odk_custom_map_pins_v1';
+
+const PIN_CATEGORY_META: Record<CustomMapPin['category'], { label: string; color: string; bg: string }> = {
+  office: { label: 'Field Office', color: '#0F766E', bg: '#CCFBF1' },
+  priority: { label: 'Priority Target', color: '#4F46E5', bg: '#E0E7FF' },
+  alert: { label: 'Access Alert', color: '#DC2626', bg: '#FEE2E2' },
+  note: { label: 'Ops Note', color: '#D97706', bg: '#FEF3C7' },
+};
+
+const HUB_COLORS: Record<string, string> = {
+  'khartoum-hub': '#2563EB',
+  'dongola-hub': '#2563EB',
+  'forchana-hub': '#7C3AED',
+  'kassala-hub': '#0D9488',
+  'kosti-hub': '#D97706',
+  'country-office': '#0F2041',
+};
+
+const CUSTOM_HUB_PALETTE = ['#2563EB', '#7C3AED', '#0D9488', '#D97706', '#E11D48', '#0891B2', '#4F46E5', '#15803D'];
+
+const STATUS_COLORS: Record<CoverageStatus, string> = {
+  covered: '#059669',
+  understaffed: '#D97706',
+  critical_gap: '#E11D48',
+};
+
+const ROLE_COLORS: Record<string, string> = {
+  supervisor: '#4F46E5',
+  coordinator: '#0D9488',
+  enumerator: '#2563EB',
+  other: '#64748B',
+};
+
+const BASEMAPS: Record<MapBasemap, { label: string; short: string; url: string; attribution: string; maxZoom: number; isDark?: boolean }> = {
   light: {
-    label: 'Light',
+    label: 'Clean Light',
+    short: 'Light',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri',
     maxZoom: 16,
   },
-  dark: {
-    label: 'Dark Ops',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+  streets: {
+    label: 'Detailed Streets',
+    short: 'Streets',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri',
-    maxZoom: 16,
+    maxZoom: 19,
   },
-  satellite: {
-    label: 'Satellite',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  topo: {
+    label: 'Terrain & Topo',
+    short: 'Terrain',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri',
     maxZoom: 18,
   },
+  dark: {
+    label: 'Dark Ops',
+    short: 'Dark',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri',
+    maxZoom: 16,
+    isDark: true,
+  },
+  satellite: {
+    label: 'Satellite Imagery',
+    short: 'Satellite',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    attribution: 'Tiles &copy; Esri',
+    maxZoom: 19,
+    isDark: true,
+  },
 };
 
-const STATUS_COLORS = {
-  covered: { fill: '#10b981', stroke: '#047857', label: 'Covered' },
-  understaffed: { fill: '#f59e0b', stroke: '#b45309', label: 'Understaffed' },
-  critical_gap: { fill: '#ef4444', stroke: '#b91c1c', label: 'Critical Gap (0)' },
-};
+const ESRI_REFERENCE_LABELS_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
+const ESRI_TRANSPORT_OVERLAY_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}';
 
-const HUB_COLORS: Record<string, { fill: string; label: string }> = {
-  'country-office': { fill: '#2563eb', label: 'Country Office' },
-  'kassala-hub': { fill: '#0d9488', label: 'Kassala Hub' },
-  'kosti-hub': { fill: '#d97706', label: 'Kosti Hub' },
-  'forchana-hub': { fill: '#9333ea', label: 'Forchana Hub' },
-  'dongola-hub': { fill: '#e11d48', label: 'Dongola Hub' },
-};
-
-const ROLE_COLORS: Record<ResolvedPersonnelRecord['roleBucket'], { fill: string; label: string }> = {
-  supervisor: { fill: '#7c3aed', label: 'Supervisor' },
-  coordinator: { fill: '#2563eb', label: 'Coordinator' },
-  enumerator: { fill: '#059669', label: 'Enumerator' },
-  other: { fill: '#0f766e', label: 'Field Team' },
-};
-
-const STATE_CENTROIDS: Record<string, [number, number]> = {
+const STATE_CENTERS: Record<string, [number, number]> = {
   khartoum: [15.55, 32.55],
-  gezira: [14.4, 33.4],
-  'red-sea': [19.5, 36.8],
-  kassala: [15.5, 35.8],
-  gedaref: [14.0, 35.4],
-  sennar: [13.1, 33.9],
-  'blue-nile': [11.3, 34.1],
-  'white-nile': [13.3, 32.5],
-  'river-nile': [17.7, 33.9],
-  northern: [19.2, 30.5],
-  'north-kordofan': [13.8, 30.2],
-  'south-kordofan': [11.2, 30.3],
-  'west-kordofan': [12.0, 28.4],
-  'north-darfur': [15.5, 25.3],
-  'south-darfur': [11.6, 24.9],
-  'west-darfur': [13.5, 22.5],
-  'central-darfur': [12.9, 23.5],
-  'east-darfur': [11.5, 26.4],
+  gezira: [14.42, 33.48],
+  'red-sea': [19.6, 36.6],
+  kassala: [15.48, 36.05],
+  gedarif: [14.03, 35.38],
+  'white-nile': [13.25, 32.45],
+  'blue-nile': [11.35, 34.18],
+  sennar: [13.15, 33.95],
+  northern: [19.15, 30.45],
+  'river-nile': [17.7, 33.95],
+  'north-kordofan': [13.65, 30.15],
+  'south-kordofan': [11.15, 30.25],
+  'west-kordofan': [11.95, 28.45],
+  'north-darfur': [14.8, 25.35],
+  'south-darfur': [11.55, 24.85],
+  'west-darfur': [13.45, 22.65],
+  'east-darfur': [11.45, 26.35],
+  'central-darfur': [12.9, 23.45],
+  'abyei-pca': [9.6, 28.45],
 };
 
-function createPinIcon(color: string, isExactGps: boolean) {
-  const pulse = isExactGps
-    ? `<circle cx="15" cy="14" r="11" fill="${color}" opacity="0.24"/>`
-    : '';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="38" viewBox="0 0 30 38">
-    ${pulse}
-    <path d="M15 2C7.82 2 2 7.82 2 15c0 9.6 13 21 13 21s13-11.4 13-21C28 7.82 22.18 2 15 2z" fill="${color}" stroke="#ffffff" stroke-width="2"/>
-    <circle cx="15" cy="14.5" r="4.5" fill="#ffffff"/>
-  </svg>`;
-  return L.divIcon({
-    html: svg,
-    className: 'odk-map-pin',
-    iconSize: [30, 38],
-    iconAnchor: [15, 36],
-    popupAnchor: [0, -34],
-  });
+const SUDAN_BOUNDS = L.latLngBounds([8.5, 21.6], [22.4, 38.8]);
+
+function classifyRoleKey(role: string | null | undefined): 'supervisor' | 'coordinator' | 'enumerator' | 'other' {
+  const s = (role ?? '').toLowerCase();
+  if (s.includes('supervisor') || s.includes('team_lead') || s.includes('lead') || s.includes('مشرف')) return 'supervisor';
+  if (s.includes('coord') || s.includes('منسق')) return 'coordinator';
+  if (s.includes('enum') || s.includes('collect') || s.includes('monitor') || s.includes('باحث') || s.includes('عداد')) return 'enumerator';
+  return 'other';
 }
 
-function createStateBadgeIcon(name: string, active: number, target: number, color: string, selected: boolean, dark: boolean) {
-  const badgeVal = target > 0 ? `${active}/${target}` : String(active);
-  const bg = selected ? '#0F2041' : dark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.92)';
-  const txt = selected || dark ? '#ffffff' : '#0f172a';
-  const border = selected ? '#14b8a6' : color;
-  const countBg = selected ? 'rgba(255,255,255,0.2)' : dark ? 'rgba(255,255,255,0.12)' : '#f1f5f9';
-  const countTxt = selected ? '#ffffff' : active > 0 ? '#10b981' : '#f87171';
+function getHubColor(hubId: string, customHubs?: OdkHubConfigItem[]): string {
+  if (HUB_COLORS[hubId]) return HUB_COLORS[hubId];
+  const idx = customHubs ? customHubs.findIndex(h => h.id === hubId) : -1;
+  if (idx >= 0) return CUSTOM_HUB_PALETTE[idx % CUSTOM_HUB_PALETTE.length];
+  let hash = 0;
+  for (let i = 0; i < hubId.length; i++) hash = (hash * 31 + hubId.charCodeAt(i)) >>> 0;
+  return CUSTOM_HUB_PALETTE[hash % CUSTOM_HUB_PALETTE.length];
+}
+
+function getReadinessColor(pct: number, count: number): string {
+  if (count === 0) return '#94A3B8';
+  if (pct >= 80) return '#059669';
+  if (pct >= 50) return '#0D9488';
+  if (pct >= 25) return '#D97706';
+  return '#E11D48';
+}
+
+function getDensityColor(count: number, maxCount: number): string {
+  if (count === 0) return '#CBD5E1';
+  const ratio = maxCount > 0 ? count / maxCount : 1;
+  if (ratio >= 0.75) return '#0F2041';
+  if (ratio >= 0.5) return '#0F766E';
+  if (ratio >= 0.25) return '#0EA5E9';
+  return '#38BDF8';
+}
+
+function createPinIcon(color: string, isExactGps: boolean, isReady?: boolean) {
+  const ring = isReady === true ? '#10B981' : isReady === false ? '#F59E0B' : '#ffffff';
   return L.divIcon({
-    html: `<div style="display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:${bg};color:${txt};border:1.5px solid ${border};font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 8px rgba(15,23,42,0.22);transform:translate(-50%,-50%);">
-      <span style="width:6px;height:6px;border-radius:50%;background:${color};flex-shrink:0;"></span>
-      <span>${name}</span>
-      <span style="padding:0 4px;border-radius:999px;background:${countBg};color:${countTxt};">${badgeVal}</span>
+    className: 'odk-gps-pin',
+    html: `<div style="position:relative;width:18px;height:18px;display:flex;align-items:center;justify-content:center;">
+      ${isExactGps ? `<span style="position:absolute;inset:-4px;border-radius:9999px;background:${color};opacity:0.26;"></span>` : ''}
+      <span style="width:13px;height:13px;border-radius:9999px;background:${color};border:2.5px solid ${ring};box-shadow:0 2px 6px rgba(15,23,42,0.45);display:block;"></span>
     </div>`,
-    className: 'odk-state-pill',
-    iconSize: [0, 0],
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
   });
 }
 
-function parseGeoValue(v: unknown): [number, number] | null {
-  if (!v) return null;
-  if (typeof v === 'object' && !Array.isArray(v)) {
-    const obj = v as Record<string, unknown>;
-    if (Array.isArray(obj.coordinates) && obj.coordinates.length >= 2) {
-      const lng = Number(obj.coordinates[0]);
-      const lat = Number(obj.coordinates[1]);
-      if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)) {
-        return [lat, lng];
-      }
-    }
-    if (obj.latitude != null && obj.longitude != null) {
-      const lat = Number(obj.latitude);
-      const lng = Number(obj.longitude);
-      if (Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)) return [lat, lng];
-    }
-  }
-  if (typeof v === 'string') {
-    const parts = v.trim().split(/[\s,]+/).map(Number);
-    if (parts.length >= 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
-      const [lat, lng] = parts;
-      if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat !== 0 || lng !== 0)) return [lat, lng];
-    }
-  }
-  return null;
+function createCustomPinIcon(category: CustomMapPin['category']) {
+  const meta = PIN_CATEGORY_META[category];
+  return L.divIcon({
+    className: 'odk-custom-pin',
+    html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);">
+      <div style="width:24px;height:24px;border-radius:9999px 9999px 9999px 2px;transform:rotate(-45deg);background:${meta.color};border:2px solid #fff;box-shadow:0 3px 10px rgba(15,23,42,0.4);display:flex;align-items:center;justify-content:center;">
+        <span style="width:7px;height:7px;border-radius:9999px;background:#fff;transform:rotate(45deg);"></span>
+      </div>
+    </div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 24],
+  });
 }
 
-export function extractRecordCoordinates(rec: ResolvedPersonnelRecord): { coords: [number, number]; isExactGps: boolean } | null {
-  const stack: Array<Record<string, unknown>> = [rec.raw_data ?? {}];
-  while (stack.length > 0) {
-    const cur = stack.pop()!;
-    for (const [k, v] of Object.entries(cur)) {
-      if (k === '__system' || k.startsWith('@odata')) continue;
-      const kl = k.toLowerCase();
-      if (kl === 'b09' || kl.includes('gps') || kl.includes('geo') || kl.includes('location') || kl.includes('coord') || kl.includes('point')) {
-        const parsed = parseGeoValue(v);
-        if (parsed) return { coords: parsed, isExactGps: true };
-      }
-      if (typeof v === 'string' && /^-?\d+\.\d+\s+-?\d+\.\d+(\s+-?\d+(\.\d+)?){0,2}$/.test(v.trim())) {
-        const parsed = parseGeoValue(v);
-        if (parsed) return { coords: parsed, isExactGps: true };
-      }
-      if (v && typeof v === 'object' && !Array.isArray(v)) {
-        const nested = parseGeoValue(v);
-        if (nested) return { coords: nested, isExactGps: true };
-        stack.push(v as Record<string, unknown>);
-      }
-    }
+function createStateLabelIcon(
+  name: string,
+  count: number,
+  color: string,
+  selected: boolean,
+  style: LabelStyle,
+  isDarkBasemap: boolean,
+) {
+  if (style === 'minimal') {
+    const textColor = selected ? '#0F2041' : isDarkBasemap ? '#F8FAFC' : '#1E293B';
+    const textShadow = isDarkBasemap ? '0 1px 4px rgba(0,0,0,0.9)' : '0 1px 3px rgba(255,255,255,0.95)';
+    return L.divIcon({
+      className: 'odk-state-minimal-label',
+      html: `<div style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-family:system-ui,-apple-system,sans-serif;font-size:10.5px;font-weight:${selected || count > 0 ? '800' : '600'};color:${textColor};text-shadow:${textShadow};pointer-events:auto;cursor:pointer;transform:translate(-50%,-50%);">
+        <span>${name}</span>
+        ${count > 0 ? `<span style="background:${color};color:#fff;padding:0 5px;border-radius:9999px;font-size:9.5px;font-weight:700;text-shadow:none;box-shadow:0 1px 3px rgba(0,0,0,0.25);">${count}</span>` : ''}
+      </div>`,
+      iconSize: [0, 0],
+      iconAnchor: [0, 0],
+    });
   }
-  if (rec.resolvedStateId && STATE_CENTROIDS[rec.resolvedStateId]) {
-    const [baseLat, baseLng] = STATE_CENTROIDS[rec.resolvedStateId];
-    let hash = 0;
-    for (let i = 0; i < rec.id.length; i++) hash = ((hash << 5) - hash + rec.id.charCodeAt(i)) | 0;
-    const dLat = ((hash % 100) / 100) * 0.25;
-    const dLng = (((hash >> 7) % 100) / 100) * 0.25;
-    return { coords: [baseLat + dLat, baseLng + dLng], isExactGps: false };
-  }
-  return null;
+
+  const bg = selected ? '#0F2041' : count > 0 ? '#FFFFFF' : 'rgba(255,255,255,0.88)';
+  const fg = selected ? '#FFFFFF' : '#0F172A';
+  const border = selected ? '#38BDF8' : count > 0 ? color : '#CBD5E1';
+  const badgeBg = selected ? 'rgba(255,255,255,0.22)' : count > 0 ? color : '#F1F5F9';
+  const badgeFg = selected || count > 0 ? '#FFFFFF' : '#64748B';
+  return L.divIcon({
+    className: 'odk-state-pill',
+    html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:2.5px 7px;border-radius:9999px;background:${bg};color:${fg};border:1.5px solid ${border};box-shadow:0 2px 6px rgba(15,23,42,0.16);font-family:system-ui,-apple-system,sans-serif;font-size:10.5px;font-weight:700;white-space:nowrap;transform:translate(-50%,-50%);backdrop-filter:blur(4px);cursor:pointer;">
+      <span style="width:6px;height:6px;border-radius:9999px;background:${color};flex-shrink:0;"></span>
+      <span>${name}</span>
+      <span style="background:${badgeBg};color:${badgeFg};padding:0 5px;border-radius:9999px;font-size:9.5px;font-weight:800;">${count}</span>
+    </div>`,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
 }
 
-type CameraCommand =
-  | { type: 'fit_pins'; nonce: number }
-  | { type: 'sudan'; nonce: number }
-  | { type: 'states'; stateIds: string[]; nonce: number };
-
-function MapCameraController({
-  points,
+function MapController({
   command,
-  resizeKey,
+  points,
+  fullscreen,
+  drawerOpen,
+  dropPinMode,
+  onMapClickForPin,
+  onCursorMove,
 }: {
-  points: Array<[number, number]>;
-  command: CameraCommand;
-  resizeKey: string;
+  command: { type: 'sudan' | 'fit_pins' | 'state' | 'hub'; stateId?: string; hubStateIds?: string[]; nonce: number };
+  points: Array<{ lat: number; lng: number }>;
+  fullscreen: boolean;
+  drawerOpen: boolean;
+  dropPinMode: boolean;
+  onMapClickForPin: (lat: number, lng: number) => void;
+  onCursorMove: (lat: number, lng: number, zoom: number) => void;
 }) {
   const map = useMap();
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      map.invalidateSize({ animate: false });
-    }, 80);
-    return () => clearTimeout(t);
-  }, [map, resizeKey]);
+  useMapEvents({
+    mousemove(e) {
+      onCursorMove(e.latlng.lat, e.latlng.lng, map.getZoom());
+    },
+    zoomend() {
+      const c = map.getCenter();
+      onCursorMove(c.lat, c.lng, map.getZoom());
+    },
+    click(e) {
+      if (dropPinMode) {
+        onMapClickForPin(e.latlng.lat, e.latlng.lng);
+      }
+    },
+  });
 
   useEffect(() => {
+    const t = window.setTimeout(() => {
+      map.invalidateSize({ animate: false });
+    }, 100);
+    return () => window.clearTimeout(t);
+  }, [map, fullscreen, drawerOpen]);
+
+  useEffect(() => {
+    if (command.nonce === 0) return;
     if (command.type === 'sudan') {
-      map.flyTo([15.5, 30.2], 5.5, { duration: 0.65 });
-      return;
-    }
-    if (command.type === 'states') {
-      const pts = command.stateIds
-        .map(id => STATE_CENTROIDS[id])
-        .filter((p): p is [number, number] => Array.isArray(p));
-      if (pts.length === 1) {
-        map.flyTo(pts[0], 7, { duration: 0.65 });
-      } else if (pts.length > 1) {
-        map.flyToBounds(L.latLngBounds(pts), { padding: [55, 55], maxZoom: 7, duration: 0.65 });
+      map.fitBounds(SUDAN_BOUNDS, { padding: [24, 24], animate: true });
+    } else if (command.type === 'fit_pins' && points.length > 0) {
+      if (points.length === 1) {
+        map.flyTo([points[0].lat, points[0].lng], 9, { duration: 0.7 });
+      } else {
+        const bounds = L.latLngBounds(points.map(p => [p.lat, p.lng] as [number, number]));
+        map.fitBounds(bounds, { padding: [48, 48], maxZoom: 10, animate: true });
       }
-      return;
+    } else if (command.type === 'state' && command.stateId && STATE_CENTERS[command.stateId]) {
+      map.flyTo(STATE_CENTERS[command.stateId], 7, { duration: 0.65 });
+    } else if (command.type === 'hub' && command.hubStateIds && command.hubStateIds.length > 0) {
+      const coords = command.hubStateIds.map(id => STATE_CENTERS[id]).filter(Boolean);
+      if (coords.length === 1) {
+        map.flyTo(coords[0], 7, { duration: 0.65 });
+      } else if (coords.length > 1) {
+        map.fitBounds(L.latLngBounds(coords), { padding: [55, 55], maxZoom: 7, animate: true });
+      }
     }
-    if (points.length === 0) {
-      map.flyTo([15.5, 30.2], 5.5, { duration: 0.6 });
-      return;
-    }
-    if (points.length === 1) {
-      map.flyTo(points[0], 13, { duration: 0.65 });
-      return;
-    }
-    map.flyToBounds(L.latLngBounds(points), { padding: [50, 50], maxZoom: 15, duration: 0.65 });
-  }, [map, points, command]);
+  }, [command, map, points]);
 
   return null;
+}
+
+export interface OdkCoverageMapProps {
+  states: StateGapSummary[];
+  records: ResolvedPersonnelRecord[];
+  customHubs?: OdkHubConfigItem[];
+  activeHubFilter?: string;
+  selectedStateId: string | null;
+  readinessByRecordId?: Map<string, ReadinessItem>;
+  onSelectState: (stateId: string) => void;
+  onSelectHub?: (hubId: string) => void;
+  onInspectRecord?: (record: ResolvedPersonnelRecord) => void;
+  onInspectLocality?: (locality: LocalityGapRow) => void;
 }
 
 export function OdkCoverageMap({
@@ -276,252 +371,408 @@ export function OdkCoverageMap({
   onInspectRecord,
   onInspectLocality,
 }: OdkCoverageMapProps) {
+  // Visual & GIS Customization state
   const [colorMode, setColorMode] = useState<MapColorMode>('hub');
   const [basemap, setBasemap] = useState<MapBasemap>('light');
   const [showBoundaries, setShowBoundaries] = useState(true);
-  const [showStateBadges, setShowStateBadges] = useState(true);
-  const [showDensityRings, setShowDensityRings] = useState(true);
+  const [fillOpacityPct, setFillOpacityPct] = useState(26);
+  const [labelStyle, setLabelStyle] = useState<LabelStyle>('pills');
+  const [showPins, setShowPins] = useState(true);
+  const [showDensityRings, setShowDensityRings] = useState(false);
+  const [showSatLabels, setShowSatLabels] = useState(true);
+  const [showCustomPins, setShowCustomPins] = useState(true);
+
+  // Panels & Fullscreen
   const [fullscreen, setFullscreen] = useState(false);
   const [fsDrawerOpen, setFsDrawerOpen] = useState(true);
-  const [cameraCmd, setCameraCmd] = useState<CameraCommand>({ type: 'sudan', nonce: 0 });
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
-  // Interactive in-map filters (work both inline AND inside True Fullscreen!)
+  // Custom Operational Pins (Add / Remove on map)
+  const [dropPinMode, setDropPinMode] = useState(false);
+  const [pinCategory, setPinCategory] = useState<CustomMapPin['category']>('priority');
+  const [pinDraftLabel, setPinDraftLabel] = useState('');
+  const [customPins, setCustomPins] = useState<CustomMapPin[]>(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(CUSTOM_PINS_STORAGE_KEY) : null;
+      return raw ? (JSON.parse(raw) as CustomMapPin[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Advanced In-Map Filters (Work identically Inline & Full Screen)
   const [mapSearch, setMapSearch] = useState('');
-  const [roleFilter, setRoleFilter] = useState<'all' | ResolvedPersonnelRecord['roleBucket']>('all');
-  const [readinessFilter, setReadinessFilter] = useState<'all' | 'ready' | 'pending'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'covered' | 'understaffed' | 'critical_gap'>('all');
+  const [mapHubFocus, setMapHubFocus] = useState<string>('__all__');
+  const [mapStatusFilter, setMapStatusFilter] = useState<'__all__' | CoverageStatus>('__all__');
+  const [mapRoleFilter, setMapRoleFilter] = useState<'__all__' | 'supervisor' | 'coordinator' | 'enumerator'>('__all__');
+  const [mapReadinessFilter, setMapReadinessFilter] = useState<'__all__' | 'ready' | 'pending'>('__all__');
+  const [mapGenderFilter, setMapGenderFilter] = useState<'__all__' | 'male' | 'female'>('__all__');
+  const [mapGpsFilter, setMapGpsFilter] = useState<'__all__' | 'exact' | 'centroid'>('__all__');
+  const [mapSpecialFilter, setMapSpecialFilter] = useState<'__all__' | 'surge' | 'wfp_id' | 'proxy_bank'>('__all__');
+  const [hideZeroStates, setHideZeroStates] = useState(false);
 
-  // Lock body scroll + Esc key to exit fullscreen
+  // Cursor coordinate readout
+  const [cursorInfo, setCursorInfo] = useState<{ lat: number; lng: number; zoom: number }>({
+    lat: 15.55,
+    lng: 30.2,
+    zoom: 5,
+  });
+
+  const [cameraCmd, setCameraCmd] = useState<{
+    type: 'sudan' | 'fit_pins' | 'state' | 'hub';
+    stateId?: string;
+    hubStateIds?: string[];
+    nonce: number;
+  }>({ type: 'sudan', nonce: 0 });
+
+  useEffect(() => {
+    setMapHubFocus(activeHubFilter);
+  }, [activeHubFilter]);
+
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(CUSTOM_PINS_STORAGE_KEY, JSON.stringify(customPins));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [customPins]);
+
   useEffect(() => {
     if (!fullscreen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullscreen(false);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDropPinMode(false);
+        setFullscreen(false);
+      }
     };
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKeyDown);
     };
   }, [fullscreen]);
 
-  const hubPalette = useMemo(() => {
-    if (customHubs && customHubs.length > 0) {
-      return Object.fromEntries(customHubs.map(h => [h.id, { fill: h.color, label: h.name }]));
-    }
-    return HUB_COLORS;
-  }, [customHubs]);
+  const handleMapClickForPin = (lat: number, lng: number) => {
+    const label = pinDraftLabel.trim() || `${PIN_CATEGORY_META[pinCategory].label} #${customPins.length + 1}`;
+    setCustomPins(prev => [
+      ...prev,
+      {
+        id: `pin_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        lat: Math.round(lat * 10000) / 10000,
+        lng: Math.round(lng * 10000) / 10000,
+        label,
+        category: pinCategory,
+        createdAt: new Date().toLocaleTimeString(),
+      },
+    ]);
+    setPinDraftLabel('');
+    setDropPinMode(false);
+  };
 
-  // Apply in-map search & status filter to states
-  const filteredStates = useMemo(() => {
-    const q = mapSearch.trim().toLowerCase();
-    return states.filter(st => {
-      if (statusFilter !== 'all' && st.status !== statusFilter) return false;
-      if (q) {
-        const hitState = `${st.stateName} ${st.hubName}`.toLowerCase().includes(q);
-        const hitLoc = st.localities.some(l => l.localityName.toLowerCase().includes(q));
-        const hitPerson = st.localities.some(l => l.records.some(r => (r.full_name ?? '').toLowerCase().includes(q)));
-        if (!hitState && !hitLoc && !hitPerson) return false;
-      }
-      return true;
-    });
-  }, [states, statusFilter, mapSearch]);
+  const removeCustomPin = (id: string) => {
+    setCustomPins(prev => prev.filter(p => p.id !== id));
+  };
 
-  const stateMap = useMemo(() => new Map(filteredStates.map(s => [s.stateId, s])), [filteredStates]);
+  const stateMap = useMemo(() => new Map(states.map(s => [s.stateId, s])), [states]);
 
-  // Apply in-map search, role, and readiness filters to pins
+  // Filter personnel records by ALL in-map filters
   const filteredRecords = useMemo(() => {
     const q = mapSearch.trim().toLowerCase();
-    const allowedStateIds = new Set(filteredStates.map(s => s.stateId));
     return records.filter(r => {
-      if (statusFilter !== 'all' && r.resolvedStateId && !allowedStateIds.has(r.resolvedStateId)) return false;
-      if (roleFilter !== 'all' && r.roleBucket !== roleFilter) return false;
-      if (readinessFilter !== 'all' && readinessByRecordId) {
-        const rd = readinessByRecordId.get(r.id);
-        if (readinessFilter === 'ready' && !rd?.isReady) return false;
-        if (readinessFilter === 'pending' && rd?.isReady) return false;
+      if (mapHubFocus !== '__all__' && r.resolvedHubId !== mapHubFocus) return false;
+      if (mapRoleFilter !== '__all__' && classifyRoleKey(r.role) !== mapRoleFilter) return false;
+      const readiness = readinessByRecordId?.get(r.id);
+      if (mapReadinessFilter === 'ready' && readiness && !readiness.isReady) return false;
+      if (mapReadinessFilter === 'pending' && readiness && readiness.isReady) return false;
+      if (mapGenderFilter !== '__all__') {
+        const g = (r.gender ?? '').toLowerCase();
+        if (mapGenderFilter === 'male' && !(g.startsWith('m') || g.includes('ذكر'))) return false;
+        if (mapGenderFilter === 'female' && !(g.startsWith('f') || g.includes('أنث') || g.includes('انث'))) return false;
+      }
+      if (mapGpsFilter === 'exact' && (r.latitude == null || r.longitude == null)) return false;
+      if (mapGpsFilter === 'centroid' && r.latitude != null && r.longitude != null) return false;
+      if (mapSpecialFilter !== '__all__') {
+        const raw = (r.raw_data ?? {}) as Record<string, unknown>;
+        if (mapSpecialFilter === 'surge') {
+          const otherState = String(readRawField(raw, 'SECTION_F.F01') ?? readRawField(raw, 'F01') ?? '').toLowerCase();
+          const multiLoc = String(readRawField(raw, 'SECTION_F.F00') ?? readRawField(raw, 'F00') ?? '').toLowerCase();
+          if (!(otherState === 'yes' || otherState === '1' || multiLoc === 'yes' || multiLoc === '1')) return false;
+        } else if (mapSpecialFilter === 'wfp_id') {
+          const wfp = String(readRawField(raw, 'SECTION_G.G02') ?? readRawField(raw, 'G02') ?? '').trim();
+          if (!wfp || wfp.toLowerCase() === 'none' || wfp.toLowerCase() === 'no') return false;
+        } else if (mapSpecialFilter === 'proxy_bank') {
+          const proxy = String(readRawField(raw, 'SECTION_H.H03') ?? readRawField(raw, 'H03') ?? '').toLowerCase();
+          if (!(proxy === 'yes' || proxy === '1' || proxy === 'true')) return false;
+        }
       }
       if (q) {
-        const hay = `${r.full_name ?? ''} ${r.resolvedHubName} ${r.resolvedStateName} ${r.resolvedLocalityName} ${r.role ?? ''}`.toLowerCase();
+        const hay = `${r.full_name ?? ''} ${r.resolvedStateName} ${r.resolvedLocalityName} ${r.resolvedHubName} ${r.role ?? ''} ${r.phone ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [records, filteredStates, statusFilter, roleFilter, readinessFilter, readinessByRecordId, mapSearch]);
+  }, [records, mapHubFocus, mapRoleFilter, mapReadinessFilter, mapGenderFilter, mapGpsFilter, mapSpecialFilter, mapSearch, readinessByRecordId]);
 
-  const visibleBoundaryGeoJson = useMemo(() => {
-    const activeIds = new Set(filteredStates.map(s => s.stateId));
-    return {
-      ...sudanStateBoundaries,
-      features: (sudanStateBoundaries.features as any[]).filter(f => activeIds.has(f?.properties?.id)),
-    };
-  }, [filteredStates]);
-
-  // Fly camera when activeHubFilter changes
-  useEffect(() => {
-    if (activeHubFilter !== '__all__') {
-      const hub = customHubs?.find(h => h.id === activeHubFilter);
-      if (hub && hub.states.length > 0) {
-        setCameraCmd(prev => ({ type: 'states', stateIds: hub.states, nonce: prev.nonce + 1 }));
-        return;
+  const filteredRecordCountByState = useMemo(() => {
+    const counts = new Map<string, number>();
+    const readyCounts = new Map<string, number>();
+    const roleTallies = new Map<string, Record<string, number>>();
+    for (const r of filteredRecords) {
+      counts.set(r.resolvedStateId, (counts.get(r.resolvedStateId) ?? 0) + 1);
+      if (readinessByRecordId?.get(r.id)?.isReady) {
+        readyCounts.set(r.resolvedStateId, (readyCounts.get(r.resolvedStateId) ?? 0) + 1);
       }
+      const rk = classifyRoleKey(r.role);
+      const tally = roleTallies.get(r.resolvedStateId) ?? {};
+      tally[rk] = (tally[rk] ?? 0) + 1;
+      roleTallies.set(r.resolvedStateId, tally);
     }
-    setCameraCmd(prev => ({ type: 'sudan', nonce: prev.nonce + 1 }));
-  }, [activeHubFilter, customHubs]);
-
-  const iconCache = useMemo(() => {
-    const cache = new Map<string, L.DivIcon>();
-    return (color: string, isExactGps: boolean) => {
-      const key = `${color}-${isExactGps ? 'gps' : 'approx'}`;
-      if (!cache.has(key)) cache.set(key, createPinIcon(color, isExactGps));
-      return cache.get(key)!;
-    };
-  }, []);
-
-  const mapMarkers = useMemo(() => {
-    const list: Array<{ rec: ResolvedPersonnelRecord; coords: [number, number]; isExactGps: boolean; color: string }> = [];
-    for (const rec of filteredRecords.slice(0, 1000)) {
-      const loc = extractRecordCoordinates(rec);
-      if (!loc) continue;
-      let color = '#2563eb';
-      if (colorMode === 'hub') {
-        color = (rec.resolvedHubId && hubPalette[rec.resolvedHubId]?.fill) || '#2563eb';
-      } else if (colorMode === 'role') {
-        color = ROLE_COLORS[rec.roleBucket].fill;
-      } else {
-        const st = rec.resolvedStateId ? stateMap.get(rec.resolvedStateId) : undefined;
-        color = st ? STATUS_COLORS[st.status].fill : '#10b981';
-      }
-      list.push({ rec, coords: loc.coords, isExactGps: loc.isExactGps, color });
-    }
-    return list;
-  }, [filteredRecords, colorMode, stateMap, hubPalette]);
-
-  const markerPoints = useMemo(() => mapMarkers.map(m => m.coords), [mapMarkers]);
-  const exactGpsCount = useMemo(() => mapMarkers.filter(m => m.isExactGps).length, [mapMarkers]);
-  const isDarkMap = basemap === 'dark' || basemap === 'satellite';
-
-  const overlayKey = useMemo(
-    () =>
-      `${colorMode}-${activeHubFilter}-${statusFilter}-${selectedStateId ?? 'none'}-${filteredStates.map(s => `${s.stateId}:${s.actualTotal}`).join(',')}`,
-    [colorMode, activeHubFilter, statusFilter, selectedStateId, filteredStates],
-  );
-
-  const styleFeature = (feature: any): PathOptions => {
-    const id = feature?.properties?.id as string | undefined;
-    const row = id ? stateMap.get(id) : undefined;
-    const isSelected = id === selectedStateId;
-    if (colorMode === 'hub' && row) {
-      const hubFill = hubPalette[row.hubId]?.fill ?? '#64748b';
-      return {
-        fillColor: hubFill,
-        fillOpacity: isSelected ? 0.45 : row.actualTotal > 0 ? 0.28 : 0.12,
-        color: isSelected ? (isDarkMap ? '#5eead4' : '#0F2041') : hubFill,
-        weight: isSelected ? 3 : 1.5,
-        dashArray: row.actualTotal === 0 && !isSelected ? '4 4' : undefined,
-      };
-    }
-    const palette = row ? STATUS_COLORS[row.status] : STATUS_COLORS.critical_gap;
-    return {
-      fillColor: palette.fill,
-      fillOpacity: isSelected ? 0.45 : 0.22,
-      color: isSelected ? (isDarkMap ? '#5eead4' : '#0F2041') : palette.stroke,
-      weight: isSelected ? 3 : 1.5,
-    };
-  };
-
-  const onEachFeature = (feature: any, layer: Layer) => {
-    const id = feature?.properties?.id as string | undefined;
-    const row = id ? stateMap.get(id) : undefined;
-    if (row) {
-      const targetStr = row.targetTotal > 0 ? ` / ${row.targetTotal} target (${row.coveragePct}%)` : '';
-      layer.bindTooltip(
-        `<div style="font-size:11px;line-height:1.4">
-          <strong style="font-size:12px">${row.stateName}</strong><br/>
-          <span style="color:#0f766e;font-weight:600">${row.hubName}</span><br/>
-          Active: <strong>${row.actualTotal}</strong>${targetStr}<br/>
-          0-Staff Localities: <strong style="color:#b91c1c">${row.criticalGapLocalities}/${row.totalLocalities}</strong>
-        </div>`,
-        { sticky: true },
-      );
-    }
-    layer.on('click', () => {
-      if (id) {
-        onSelectState(id);
-        setCameraCmd(prev => ({ type: 'states', stateIds: [id], nonce: prev.nonce + 1 }));
-      }
-    });
-  };
-
-  const legendItems = useMemo(() => {
-    if (colorMode === 'hub') {
-      return Object.entries(hubPalette).map(([id, item]) => ({ id, color: item.fill, label: item.label }));
-    }
-    if (colorMode === 'role') {
-      return Object.entries(ROLE_COLORS).map(([id, item]) => ({ id, color: item.fill, label: item.label }));
-    }
-    return Object.entries(STATUS_COLORS).map(([id, item]) => ({ id, color: item.fill, label: item.label }));
-  }, [colorMode, hubPalette]);
-
-  const activeFsState = useMemo(
-    () =>
-      filteredStates.find(s => s.stateId === selectedStateId) ??
-      filteredStates.find(s => s.actualTotal > 0) ??
-      filteredStates[0] ??
-      null,
-    [filteredStates, selectedStateId],
-  );
-
-  const hasMapFilters =
-    mapSearch.trim().length > 0 || roleFilter !== 'all' || readinessFilter !== 'all' || statusFilter !== 'all';
-
-  const resetMapFilters = () => {
-    setMapSearch('');
-    setRoleFilter('all');
-    setReadinessFilter('all');
-    setStatusFilter('all');
-  };
-
-  const readyInView = useMemo(() => {
-    if (!readinessByRecordId || filteredRecords.length === 0) return 0;
-    const ready = filteredRecords.filter(r => readinessByRecordId.get(r.id)?.isReady).length;
-    return Math.round((ready / filteredRecords.length) * 100);
+    return { counts, readyCounts, roleTallies };
   }, [filteredRecords, readinessByRecordId]);
 
-  const totalGapLocalitiesInView = useMemo(
-    () => filteredStates.reduce((s, st) => s + st.criticalGapLocalities, 0),
-    [filteredStates],
+  const maxStateCount = useMemo(() => {
+    let m = 0;
+    for (const v of filteredRecordCountByState.counts.values()) if (v > m) m = v;
+    return m;
+  }, [filteredRecordCountByState.counts]);
+
+  const visibleStates = useMemo(() => {
+    const q = mapSearch.trim().toLowerCase();
+    return states.filter(st => {
+      if (mapHubFocus !== '__all__' && st.hubId !== mapHubFocus) return false;
+      if (mapStatusFilter !== '__all__' && st.status !== mapStatusFilter) return false;
+      const count = filteredRecordCountByState.counts.get(st.stateId) ?? 0;
+      if (hideZeroStates && count === 0) return false;
+      if (q) {
+        const stateHit = `${st.stateName} ${st.hubName} ${st.localities.map(l => l.localityName).join(' ')}`.toLowerCase().includes(q);
+        if (!stateHit && count === 0) return false;
+      }
+      return true;
+    });
+  }, [states, mapHubFocus, mapStatusFilter, hideZeroStates, mapSearch, filteredRecordCountByState.counts]);
+
+  const visibleStateIds = useMemo(() => new Set(visibleStates.map(s => s.stateId)), [visibleStates]);
+
+  const markerPoints = useMemo(() => {
+    const byStateOffset = new Map<string, number>();
+    return filteredRecords
+      .map(r => {
+        const hasExact = r.latitude != null && r.longitude != null && Number.isFinite(r.latitude) && Number.isFinite(r.longitude);
+        let lat = r.latitude ?? null;
+        let lng = r.longitude ?? null;
+        if (!hasExact) {
+          const center = STATE_CENTERS[r.resolvedStateId];
+          if (!center) return null;
+          const idx = byStateOffset.get(r.resolvedStateId) ?? 0;
+          byStateOffset.set(r.resolvedStateId, idx + 1);
+          const angle = (idx * 137.5 * Math.PI) / 180;
+          const radius = Math.min(0.45, 0.08 + Math.sqrt(idx) * 0.06);
+          lat = center[0] + Math.sin(angle) * radius;
+          lng = center[1] + Math.cos(angle) * radius;
+        }
+        return {
+          record: r,
+          lat: lat!,
+          lng: lng!,
+          isExactGps: hasExact,
+          roleKey: classifyRoleKey(r.role),
+          readiness: readinessByRecordId?.get(r.id),
+        };
+      })
+      .filter(Boolean) as Array<{
+      record: ResolvedPersonnelRecord;
+      lat: number;
+      lng: number;
+      isExactGps: boolean;
+      roleKey: 'supervisor' | 'coordinator' | 'enumerator' | 'other';
+      readiness?: ReadinessItem;
+    }>;
+  }, [filteredRecords, readinessByRecordId]);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ id: string; label: string; clear: () => void }> = [];
+    if (mapHubFocus !== '__all__') {
+      const hubName = customHubs?.find(h => h.id === mapHubFocus)?.name ?? mapHubFocus;
+      chips.push({ id: 'hub', label: `AO: ${hubName}`, clear: () => handleQuickHubFocus('__all__') });
+    }
+    if (mapStatusFilter !== '__all__') {
+      const lbl = mapStatusFilter === 'covered' ? 'Covered' : mapStatusFilter === 'understaffed' ? 'Understaffed' : 'Critical Gap (0)';
+      chips.push({ id: 'status', label: `Health: ${lbl}`, clear: () => setMapStatusFilter('__all__') });
+    }
+    if (mapRoleFilter !== '__all__') {
+      chips.push({ id: 'role', label: `Role: ${mapRoleFilter}`, clear: () => setMapRoleFilter('__all__') });
+    }
+    if (mapReadinessFilter !== '__all__') {
+      chips.push({ id: 'readiness', label: mapReadinessFilter === 'ready' ? 'Ready Only' : 'Pending Only', clear: () => setMapReadinessFilter('__all__') });
+    }
+    if (mapGenderFilter !== '__all__') {
+      chips.push({ id: 'gender', label: `Gender: ${mapGenderFilter}`, clear: () => setMapGenderFilter('__all__') });
+    }
+    if (mapGpsFilter !== '__all__') {
+      chips.push({ id: 'gps', label: mapGpsFilter === 'exact' ? 'Exact GPS' : 'Centroid Only', clear: () => setMapGpsFilter('__all__') });
+    }
+    if (mapSpecialFilter !== '__all__') {
+      const lbl = mapSpecialFilter === 'surge' ? 'Surge Mobility' : mapSpecialFilter === 'wfp_id' ? 'Has WFP ID' : 'Proxy Bank Flagged';
+      chips.push({ id: 'special', label: lbl, clear: () => setMapSpecialFilter('__all__') });
+    }
+    if (hideZeroStates) {
+      chips.push({ id: 'nonzero', label: 'Staffed States Only', clear: () => setHideZeroStates(false) });
+    }
+    if (mapSearch.trim()) {
+      chips.push({ id: 'search', label: `"${mapSearch.trim()}"`, clear: () => setMapSearch('') });
+    }
+    return chips;
+  }, [mapHubFocus, mapStatusFilter, mapRoleFilter, mapReadinessFilter, mapGenderFilter, mapGpsFilter, mapSpecialFilter, hideZeroStates, mapSearch, customHubs]);
+
+  const clearAllMapFilters = () => {
+    setMapSearch('');
+    setMapStatusFilter('__all__');
+    setMapRoleFilter('__all__');
+    setMapReadinessFilter('__all__');
+    setMapGenderFilter('__all__');
+    setMapGpsFilter('__all__');
+    setMapSpecialFilter('__all__');
+    setHideZeroStates(false);
+    handleQuickHubFocus('__all__');
+  };
+
+  const resetVisualStyle = () => {
+    setBasemap('light');
+    setColorMode('hub');
+    setShowBoundaries(true);
+    setFillOpacityPct(26);
+    setLabelStyle('pills');
+    setShowPins(true);
+    setShowDensityRings(false);
+    setShowSatLabels(true);
+    setShowCustomPins(true);
+  };
+
+  const getStateColor = (stateId: string): string => {
+    const summary = stateMap.get(stateId);
+    const count = filteredRecordCountByState.counts.get(stateId) ?? 0;
+    if (!summary) return '#CBD5E1';
+    if (colorMode === 'status') return STATUS_COLORS[summary.status];
+    if (colorMode === 'readiness') {
+      const ready = filteredRecordCountByState.readyCounts.get(stateId) ?? 0;
+      const pct = count > 0 ? Math.round((ready / count) * 100) : 0;
+      return getReadinessColor(pct, count);
+    }
+    if (colorMode === 'density') return getDensityColor(count, maxStateCount);
+    if (colorMode === 'role') {
+      const tally = filteredRecordCountByState.roleTallies.get(stateId);
+      if (!tally) return '#CBD5E1';
+      const dominant = Object.entries(tally).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'other';
+      return ROLE_COLORS[dominant] ?? '#64748B';
+    }
+    return getHubColor(summary.hubId, customHubs);
+  };
+
+  // Auto-fade polygon fill at high zoom (>= 8) so zoomed-in streets, towns, and satellite details stay crystal clear
+  const isZoomedIn = cursorInfo.zoom >= 8;
+
+  const geoStyle = (feature?: { properties?: { id?: string } }) => {
+    const id = feature?.properties?.id ?? '';
+    const isSelected = id === selectedStateId;
+    const isVisible = visibleStateIds.has(id);
+    const count = filteredRecordCountByState.counts.get(id) ?? 0;
+    const color = getStateColor(id);
+    const baseOpacity = isZoomedIn ? Math.min(0.05, fillOpacityPct / 100) : fillOpacityPct / 100;
+    const isDark = Boolean(BASEMAPS[basemap].isDark);
+
+    if (!isVisible) {
+      return {
+        color: isDark ? '#334155' : '#CBD5E1',
+        weight: 0.7,
+        fillColor: isDark ? '#0F172A' : '#E2E8F0',
+        fillOpacity: 0.03,
+        dashArray: '3 4',
+      };
+    }
+
+    return {
+      color: isSelected ? '#0F2041' : isDark ? '#E2E8F0' : color,
+      weight: isSelected ? 3 : isZoomedIn ? 2.2 : count > 0 ? 1.8 : 1.1,
+      opacity: isSelected ? 1 : 0.9,
+      fillColor: color,
+      fillOpacity: isZoomedIn
+        ? isSelected
+          ? 0.07
+          : 0.03
+        : isSelected
+        ? Math.min(0.65, baseOpacity + 0.18)
+        : count > 0
+        ? Math.min(0.55, baseOpacity + 0.08)
+        : Math.max(0.06, baseOpacity * 0.55),
+    };
+  };
+
+  const handleQuickHubFocus = (hubId: string) => {
+    setMapHubFocus(hubId);
+    onSelectHub?.(hubId);
+    if (hubId === '__all__') {
+      setCameraCmd(prev => ({ type: 'sudan', nonce: prev.nonce + 1 }));
+    } else {
+      const hub = customHubs?.find(h => h.id === hubId);
+      const hubStates = hub?.states ?? states.filter(s => s.hubId === hubId).map(s => s.stateId);
+      setCameraCmd(prev => ({ type: 'hub', hubStateIds: hubStates, nonce: prev.nonce + 1 }));
+    }
+  };
+
+  const selectedState = useMemo(
+    () => states.find(s => s.stateId === selectedStateId) ?? visibleStates.find(s => s.actualTotal > 0) ?? visibleStates[0] ?? null,
+    [states, visibleStates, selectedStateId],
   );
 
-  const renderMapBody = (isFs: boolean) => (
+  const exactGpsCount = markerPoints.filter(p => p.isExactGps).length;
+  const readyCountInView = useMemo(
+    () => filteredRecords.filter(r => readinessByRecordId?.get(r.id)?.isReady).length,
+    [filteredRecords, readinessByRecordId],
+  );
+  const readyPctInView = filteredRecords.length > 0 ? Math.round((readyCountInView / filteredRecords.length) * 100) : 0;
+  const totalGapLocalitiesInView = useMemo(
+    () => visibleStates.reduce((acc, s) => acc + s.criticalGapLocalities, 0),
+    [visibleStates],
+  );
+
+  const activeBasemap = BASEMAPS[basemap];
+  const isDarkMap = Boolean(activeBasemap.isDark);
+  const hasHubList = (customHubs ?? []).length > 0;
+
+  const renderMapShell = (isFs: boolean) => (
     <div
       className={
         isFs
           ? 'fixed inset-0 z-[50] bg-slate-950 flex flex-col overflow-hidden'
-          : 'relative rounded-xl border border-slate-200 overflow-hidden bg-slate-50 shadow-sm flex flex-col'
+          : 'relative rounded-xl border border-slate-200 overflow-hidden bg-white shadow-sm flex flex-col'
       }
+      data-testid={isFs ? 'odk-map-fullscreen-shell' : 'odk-map-inline-shell'}
     >
-      {/* Fullscreen Executive HUD Header */}
+      {/* Fullscreen Executive HUD Bar */}
       {isFs && (
-        <div className="px-4 py-2.5 bg-[#0F2041] text-white border-b border-white/10 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="bg-gradient-to-r from-[#0B1730] via-[#13294B] to-[#0D4F4B] text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 shrink-0">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 text-xs font-bold tracking-tight">
-              <Radio className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
-              PACT ODK Live GIS Command Center
+            <span className="inline-flex items-center gap-2 text-sm font-bold tracking-tight">
+              <Globe2 className="w-4 h-4 text-teal-300" />
+              Sudan Field Team GIS Command Center
             </span>
-            <div className="hidden md:flex items-center gap-2 text-[11px]">
-              <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-emerald-200 font-semibold">
-                {filteredRecords.length} Active Personnel
-              </span>
+            <div className="hidden md:flex items-center gap-1.5 text-[11px]">
               <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-teal-200 font-semibold">
-                {readyInView}% Ready
+                {filteredRecords.length} Active Staff
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-emerald-200 font-semibold">
+                {readyPctInView}% Ready
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-rose-200 font-semibold">
                 {totalGapLocalitiesInView} 0-Staff Gaps
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-sky-200 font-semibold">
-                {exactGpsCount} Exact GPS Pins
+                {exactGpsCount} Exact GPS
               </span>
             </div>
           </div>
@@ -533,488 +784,896 @@ export function OdkCoverageMap({
               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-white/10 hover:bg-white/20 text-white"
             >
               {fsDrawerOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
-              {fsDrawerOpen ? 'Hide Inspector' : 'Show Inspector'}
+              {fsDrawerOpen ? 'Hide Inspector' : 'Inspector'}
             </button>
             <button
               type="button"
-              onClick={() => setFullscreen(false)}
+              onClick={() => {
+                setDropPinMode(false);
+                setFullscreen(false);
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold bg-rose-500 hover:bg-rose-400 text-white"
               title="Exit Full Screen (Esc)"
             >
               <Minimize2 className="w-3.5 h-3.5" />
-              Exit Full Screen
+              Exit
             </button>
           </div>
         </div>
       )}
 
-      {/* Primary Control Bar: Layers, Basemaps, Fullscreen */}
+      {/* Sleek Single-Row Executive Map Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-white border-b border-slate-200 text-xs shrink-0">
-        <div className="flex flex-wrap items-center gap-1">
-          {([
-            { id: 'hub', label: 'Area Office' },
-            { id: 'status', label: 'Health' },
-            { id: 'role', label: 'Role' },
-          ] as const).map(opt => (
+        {/* Left: AO Focus + Compact Search */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 border border-slate-200/80">
             <button
-              key={opt.id}
               type="button"
-              onClick={() => setColorMode(opt.id)}
-              className={`px-2 py-1 rounded-md font-semibold transition-colors ${
-                colorMode === opt.id ? 'bg-[#0F2041] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              onClick={() => handleQuickHubFocus('__all__')}
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                mapHubFocus === '__all__' ? 'bg-[#0F2041] text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              {opt.label}
+              All Sudan
             </button>
-          ))}
-
-          <span className="text-slate-300 mx-0.5">|</span>
-          {([
-            { id: 'light', label: 'Light', icon: Globe2 },
-            { id: 'streets', label: 'Streets', icon: MapIcon },
-            { id: 'dark', label: 'Dark Ops', icon: Moon },
-            { id: 'satellite', label: 'Satellite', icon: Satellite },
-          ] as const).map(bm => {
-            const Icon = bm.icon;
-            return (
-              <button
-                key={bm.id}
-                type="button"
-                onClick={() => setBasemap(bm.id)}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium transition-colors ${
-                  basemap === bm.id ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                <Icon className="w-3 h-3" />
-                {bm.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setShowBoundaries(v => !v)}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium border transition-colors ${
-              showBoundaries ? 'bg-teal-50 text-teal-800 border-teal-200' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-            title="Toggle AO & state boundaries"
-          >
-            <Layers className="w-3.5 h-3.5" />Boundaries
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowDensityRings(v => !v)}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium border transition-colors ${
-              showDensityRings ? 'bg-rose-50 text-rose-800 border-rose-200' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-            title="Toggle coverage density & gap pulse rings"
-          >
-            <Activity className="w-3.5 h-3.5" />Pulse Rings
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowStateBadges(v => !v)}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium border transition-colors ${
-              showStateBadges ? 'bg-indigo-50 text-indigo-800 border-indigo-200' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-            }`}
-            title="Toggle state count badges"
-          >
-            <Tag className="w-3.5 h-3.5" />Labels
-          </button>
-          <button
-            type="button"
-            onClick={() => setCameraCmd(prev => ({ type: 'sudan', nonce: prev.nonce + 1 }))}
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
-            title="Zoom to all Sudan"
-          >
-            <Navigation className="w-3.5 h-3.5" />Sudan
-          </button>
-          {markerPoints.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setCameraCmd(prev => ({ type: 'fit_pins', nonce: prev.nonce + 1 }))}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
-              title="Fit active GPS pins"
-            >
-              <Crosshair className="w-3.5 h-3.5" />Fit Pins
-            </button>
-          )}
-          {!isFs && (
-            <button
-              type="button"
-              onClick={() => setFullscreen(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold bg-[#0F2041] text-white hover:bg-[#1D3461]"
-              title="Open True Full-Screen GIS Command Center"
-              data-testid="btn-odk-map-fullscreen"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />Full Screen
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Interactive In-Map Filter Bar (AO Quick-Zoom + Search + Role + Readiness + Status) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200 text-[11px] shrink-0">
-        {/* AO Quick-Focus Pills */}
-        <div className="flex flex-wrap items-center gap-1">
-          {customHubs && customHubs.length > 0 && onSelectHub && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  onSelectHub('__all__');
-                  setCameraCmd(prev => ({ type: 'sudan', nonce: prev.nonce + 1 }));
-                }}
-                className={`px-2 py-0.5 rounded-full font-semibold transition-colors ${
-                  activeHubFilter === '__all__'
-                    ? 'bg-[#0F2041] text-white'
-                    : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                All Sudan
-              </button>
-              {customHubs.map(h => {
-                const active = activeHubFilter === h.id;
+            {hasHubList &&
+              customHubs!.map(h => {
+                const c = getHubColor(h.id, customHubs);
+                const active = mapHubFocus === h.id;
                 return (
                   <button
                     key={h.id}
                     type="button"
-                    onClick={() => onSelectHub(active ? '__all__' : h.id)}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold border transition-colors ${
-                      active
-                        ? 'bg-[#0F2041] text-white border-[#0F2041]'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                    onClick={() => handleQuickHubFocus(h.id)}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                      active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <span className="w-2 h-2 rounded-full" style={{ backgroundColor: h.color }} />
-                    {h.name}
+                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: c }} />
+                    {h.name.replace(/\s+AO$/i, '')}
                   </button>
                 );
               })}
-            </>
-          )}
-        </div>
+          </div>
 
-        {/* Interactive In-Map Filters (always available, especially powerful in Fullscreen!) */}
-        <div className="flex flex-wrap items-center gap-1.5">
           <div className="relative">
-            <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={mapSearch}
               onChange={e => setMapSearch(e.target.value)}
-              placeholder="Find state, locality, person…"
-              className="pl-6 pr-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] text-slate-800 w-[165px] focus:outline-none focus:ring-1 focus:ring-teal-500"
+              placeholder="Search state, locality, staff…"
+              className="h-7 pl-7 pr-6 rounded-lg border border-slate-200 bg-slate-50 focus:bg-white text-[11px] text-slate-700 w-40 sm:w-48 focus:outline-none focus:ring-1 focus:ring-teal-500"
             />
+            {mapSearch && (
+              <button
+                type="button"
+                onClick={() => setMapSearch('')}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
           </div>
+        </div>
 
-          <select
-            value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value as any)}
-            aria-label="Filter by coverage health"
-            className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-slate-700"
+        {/* Right: Clean GIS Action Buttons (Filters, Customize, Drop Pin, Reset, Fullscreen) */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setFiltersOpen(v => !v);
+              if (!filtersOpen) setCustomizeOpen(false);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+              filtersOpen || activeFilterChips.length > 0
+                ? 'bg-teal-700 text-white border-teal-700'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            data-testid="btn-odk-map-filters"
           >
-            <option value="all">All Health</option>
-            <option value="covered">Covered</option>
-            <option value="understaffed">Understaffed</option>
-            <option value="critical_gap">Critical Gap (0)</option>
-          </select>
+            <Filter className="w-3.5 h-3.5" />
+            Filters
+            {activeFilterChips.length > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-white/25 text-white text-[10px] font-bold">
+                {activeFilterChips.length}
+              </span>
+            )}
+          </button>
 
-          <select
-            value={roleFilter}
-            onChange={e => setRoleFilter(e.target.value as any)}
-            aria-label="Filter by role"
-            className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-slate-700"
+          <button
+            type="button"
+            onClick={() => {
+              setCustomizeOpen(v => !v);
+              if (!customizeOpen) setFiltersOpen(false);
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+              customizeOpen
+                ? 'bg-indigo-600 text-white border-indigo-600'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            data-testid="btn-odk-map-customize"
           >
-            <option value="all">All Roles</option>
-            <option value="supervisor">Supervisors</option>
-            <option value="coordinator">Coordinators</option>
-            <option value="enumerator">Enumerators</option>
-            <option value="other">Other</option>
-          </select>
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Customize
+          </button>
 
-          {readinessByRecordId && (
-            <select
-              value={readinessFilter}
-              onChange={e => setReadinessFilter(e.target.value as any)}
-              aria-label="Filter by readiness"
-              className="px-2 py-1 rounded-md border border-slate-200 bg-white text-[11px] font-medium text-slate-700"
-            >
-              <option value="all">All Readiness</option>
-              <option value="ready">Ready Only</option>
-              <option value="pending">Pending Only</option>
-            </select>
-          )}
+          <button
+            type="button"
+            onClick={() => setDropPinMode(v => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+              dropPinMode
+                ? 'bg-amber-500 text-slate-950 border-amber-500 animate-pulse'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            title="Click anywhere on the map to add a custom operational marker"
+          >
+            <MapPinPlus className="w-3.5 h-3.5" />
+            {dropPinMode ? 'Click Map…' : 'Add Pin'}
+          </button>
 
-          {hasMapFilters && (
+          <button
+            type="button"
+            onClick={() => setCameraCmd(prev => ({ type: 'sudan', nonce: prev.nonce + 1 }))}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg font-medium bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+            title="Reset zoom to Sudan"
+          >
+            <Navigation className="w-3.5 h-3.5" />
+          </button>
+
+          {markerPoints.length > 0 && (
             <button
               type="button"
-              onClick={resetMapFilters}
-              className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md bg-rose-50 text-rose-700 border border-rose-200 font-semibold hover:bg-rose-100"
+              onClick={() => setCameraCmd(prev => ({ type: 'fit_pins', nonce: prev.nonce + 1 }))}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg font-medium bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+              title="Zoom to active personnel pins"
             >
-              <X className="w-3 h-3" />Clear
+              <Crosshair className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {!isFs && (
+            <button
+              type="button"
+              onClick={() => setFullscreen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold bg-[#0F2041] text-white hover:bg-[#1D3461]"
+              title="Open Full-Screen GIS Command Center"
+              data-testid="btn-odk-map-fullscreen"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              Full Screen
             </button>
           )}
         </div>
       </div>
 
-      {/* Map Canvas + Optional Fullscreen Inspector Drawer */}
-      <div className={isFs ? 'relative flex-1 flex overflow-hidden' : 'relative w-full h-[520px]'}>
-        <div className="relative flex-1 h-full">
-          {/* Floating Live Status Pill */}
-          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-[400]">
-            <div className="inline-flex items-center gap-2 rounded-full bg-white/95 backdrop-blur px-3.5 py-1 text-xs font-semibold text-slate-700 shadow-md border border-slate-200/80">
-              <MapPin className="w-3.5 h-3.5 text-teal-600" />
-              <span>{mapMarkers.length} pins ({exactGpsCount} GPS)</span>
-              <span className="text-slate-300">·</span>
-              <span>{filteredStates.length} states</span>
-              {hasMapFilters && (
-                <>
-                  <span className="text-slate-300">·</span>
-                  <span className="inline-flex items-center gap-0.5 text-indigo-700">
-                    <Filter className="w-3 h-3" />Filtered
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
+      {/* Active Filter Chips Strip (Only renders when filters are active — keeps map clean by default!) */}
+      {activeFilterChips.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-3 py-1.5 bg-teal-50/70 border-b border-teal-100 text-[11px] shrink-0">
+          <span className="font-semibold text-teal-800 mr-1">Active Filters:</span>
+          {activeFilterChips.map(chip => (
+            <span
+              key={chip.id}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-teal-200 text-teal-900 font-medium shadow-2xs"
+            >
+              {chip.label}
+              <button type="button" onClick={chip.clear} className="text-teal-500 hover:text-rose-600">
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          ))}
+          <button
+            type="button"
+            onClick={clearAllMapFilters}
+            className="ml-auto text-[11px] font-semibold text-rose-600 hover:underline"
+          >
+            Clear all
+          </button>
+        </div>
+      )}
 
-          {/* Floating Dynamic Legend */}
-          <div className="absolute bottom-3 left-3 z-[400] max-w-[230px] rounded-lg bg-white/95 backdrop-blur border border-slate-200/90 px-3 py-2 shadow-md text-[11px]">
-            <p className="font-bold text-slate-700 uppercase tracking-wider text-[10px] mb-1">
-              {colorMode === 'hub' ? 'Area Offices' : colorMode === 'role' ? 'Field Roles' : 'Coverage Health'}
-            </p>
-            <div className="space-y-1">
-              {legendItems.map(item => (
-                <div key={item.id} className="flex items-center gap-1.5 text-slate-600">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-                  <span className="truncate">{item.label}</span>
-                </div>
-              ))}
-            </div>
+      {/* Drop-Pin Mode Instruction Strip */}
+      {dropPinMode && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 bg-amber-50 border-b border-amber-200 text-xs text-amber-950 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <MapPinPlus className="w-3.5 h-3.5 text-amber-600" />
+            <span className="font-semibold">Click anywhere on the map to drop a pin:</span>
+            <select
+              value={pinCategory}
+              onChange={e => setPinCategory(e.target.value as CustomMapPin['category'])}
+              className="h-6 px-2 rounded border border-amber-300 bg-white text-[11px] font-medium"
+            >
+              <option value="priority">Priority Target</option>
+              <option value="office">Field Office</option>
+              <option value="alert">Access Alert</option>
+              <option value="note">Ops Note</option>
+            </select>
+            <input
+              type="text"
+              value={pinDraftLabel}
+              onChange={e => setPinDraftLabel(e.target.value)}
+              placeholder="Optional pin label…"
+              className="h-6 px-2 rounded border border-amber-300 bg-white text-[11px] w-40"
+            />
           </div>
+          <button
+            type="button"
+            onClick={() => setDropPinMode(false)}
+            className="text-[11px] font-semibold text-amber-800 hover:underline"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
 
+      {/* Map Viewport + Floating GIS Panels + Optional Fullscreen Inspector Drawer */}
+      <div className={isFs ? 'relative flex-1 flex min-h-0' : 'relative flex h-[600px] w-full'}>
+        <div className={`relative flex-1 min-w-0 h-full ${dropPinMode ? 'cursor-crosshair' : ''}`}>
           <MapContainer
             key={isFs ? 'odk-map-fs' : 'odk-map-inline'}
-            center={[15.5, 30.2]}
-            zoom={5.5}
-            minZoom={2}
-            maxZoom={19}
+            center={[15.55, 30.2]}
+            zoom={isFs ? 6 : 5}
+            minZoom={4}
+            maxZoom={18}
             scrollWheelZoom
-            style={{ height: '100%', width: '100%' }}
+            style={{ width: '100%', height: '100%' }}
+            className="z-0"
           >
-            <TileLayer
-              key={basemap}
-              attribution={BASEMAPS[basemap].attribution}
-              url={BASEMAPS[basemap].url}
-              maxZoom={BASEMAPS[basemap].maxZoom}
-            />
-            <MapCameraController
-              points={markerPoints}
+            <MapController
               command={cameraCmd}
-              resizeKey={`${isFs}-${fsDrawerOpen}`}
+              points={markerPoints}
+              fullscreen={isFs}
+              drawerOpen={fsDrawerOpen}
+              dropPinMode={dropPinMode}
+              onMapClickForPin={handleMapClickForPin}
+              onCursorMove={(lat, lng, zoom) => setCursorInfo({ lat, lng, zoom })}
             />
 
-            {showBoundaries && (
-              <GeoJSON
-                key={overlayKey}
-                data={visibleBoundaryGeoJson as any}
-                style={styleFeature}
-                onEachFeature={onEachFeature}
+            {/* Auto-switch Light Gray to Detailed Streets at zoom >= 8 so zooming in ALWAYS shows roads, towns & neighborhoods */}
+            <TileLayer
+              key={`base-${basemap}-${isZoomedIn && basemap === 'light' ? 'hd' : 'std'}`}
+              attribution={activeBasemap.attribution}
+              url={isZoomedIn && basemap === 'light' ? BASEMAPS.streets.url : activeBasemap.url}
+              maxZoom={isZoomedIn && basemap === 'light' ? BASEMAPS.streets.maxZoom : activeBasemap.maxZoom}
+            />
+
+            {/* Optional Hybrid Reference Place Labels + Roads on Satellite / Light / Dark */}
+            {(basemap === 'satellite' || basemap === 'light' || basemap === 'dark') && showSatLabels && !(isZoomedIn && basemap === 'light') && (
+              <TileLayer
+                key={`labels-${basemap}`}
+                url={ESRI_REFERENCE_LABELS_URL}
+                maxZoom={16}
+                opacity={basemap === 'satellite' ? 0.92 : 0.7}
+              />
+            )}
+            {basemap === 'satellite' && showSatLabels && isZoomedIn && (
+              <TileLayer
+                key="sat-roads"
+                url={ESRI_TRANSPORT_OVERLAY_URL}
+                maxZoom={18}
+                opacity={0.75}
               />
             )}
 
-            {/* Innovative Coverage Density & Gap Pulse Rings */}
+            {/* REAL Official Sudan Admin-1 State Boundaries */}
+            {showBoundaries && (
+              <GeoJSON
+                key={`real-sudan-${colorMode}-${selectedStateId ?? 'none'}-${mapHubFocus}-${mapStatusFilter}-${hideZeroStates}-${fillOpacityPct}-${basemap}-${isZoomedIn}-${filteredRecords.length}`}
+                data={sudanRealStateBoundaries as any}
+                style={geoStyle as any}
+                onEachFeature={(feature, layer) => {
+                  const id = feature.properties?.id as string | undefined;
+                  const summary = id ? stateMap.get(id) : undefined;
+                  if (!summary) return;
+                  const count = filteredRecordCountByState.counts.get(summary.stateId) ?? 0;
+                  const ready = filteredRecordCountByState.readyCounts.get(summary.stateId) ?? 0;
+                  const readyPct = count > 0 ? Math.round((ready / count) * 100) : 0;
+
+                  layer.bindTooltip(
+                    `<div style="font-family:system-ui,sans-serif;font-size:11.5px;line-height:1.45;min-width:165px;">
+                      <div style="font-weight:800;color:#0F2041;font-size:12.5px;">${summary.stateName}</div>
+                      <div style="color:#0D9488;font-size:10.5px;font-weight:600;margin-bottom:4px;">${summary.hubName}</div>
+                      <div style="display:flex;justify-content:space-between;gap:12px;"><span>Active Staff:</span><strong>${count}</strong></div>
+                      <div style="display:flex;justify-content:space-between;gap:12px;"><span>Ready to Deploy:</span><strong>${readyPct}%</strong></div>
+                      <div style="display:flex;justify-content:space-between;gap:12px;"><span>Target:</span><strong>${summary.targetTotal}</strong></div>
+                      <div style="display:flex;justify-content:space-between;gap:12px;color:#E11D48;"><span>0-Staff Localities:</span><strong>${summary.criticalGapLocalities}/${summary.localities.length}</strong></div>
+                    </div>`,
+                    { sticky: true, direction: 'top', opacity: 0.96 },
+                  );
+
+                  layer.on({
+                    mouseover: () => {
+                      if ((layer as any).setStyle) {
+                        (layer as any).setStyle({ weight: 2.6, fillOpacity: Math.min(0.68, fillOpacityPct / 100 + 0.16) });
+                      }
+                    },
+                    mouseout: () => {
+                      if ((layer as any).setStyle) {
+                        (layer as any).setStyle(geoStyle(feature as any));
+                      }
+                    },
+                    click: () => {
+                      if (dropPinMode) return;
+                      onSelectState(summary.stateId);
+                      const bounds = typeof (layer as any).getBounds === 'function' ? (layer as any).getBounds() : null;
+                      if (bounds && (layer as any)._map) {
+                        (layer as any)._map.fitBounds(bounds, { padding: [36, 36], maxZoom: 10, animate: true });
+                      } else {
+                        setCameraCmd(prev => ({ type: 'state', stateId: summary.stateId, nonce: prev.nonce + 1 }));
+                      }
+                    },
+                  });
+                }}
+              />
+            )}
+
+            {/* Optional Coverage Density & Gap Pulse Rings */}
             {showDensityRings &&
-              filteredStates.map(st => {
-                const center = STATE_CENTROIDS[st.stateId];
+              visibleStates.map(st => {
+                const center = STATE_CENTERS[st.stateId];
                 if (!center) return null;
-                const isGap = st.actualTotal === 0;
-                const radius = isGap ? 10 : Math.min(34, 12 + Math.sqrt(st.actualTotal) * 5);
-                const ringColor = isGap
-                  ? '#ef4444'
-                  : colorMode === 'hub'
-                    ? hubPalette[st.hubId]?.fill ?? '#10b981'
-                    : STATUS_COLORS[st.status].fill;
+                const count = filteredRecordCountByState.counts.get(st.stateId) ?? 0;
+                const color = getStateColor(st.stateId);
+                const radius = count > 0 ? Math.min(34, 12 + Math.sqrt(count) * 7) : 10;
                 return (
                   <CircleMarker
-                    key={`ring-${st.stateId}-${st.actualTotal}-${colorMode}`}
+                    key={`ring-${st.stateId}`}
                     center={center}
                     radius={radius}
                     pathOptions={{
-                      color: ringColor,
-                      fillColor: ringColor,
-                      fillOpacity: isGap ? 0.14 : 0.28,
-                      weight: isGap ? 1.5 : 2,
-                      dashArray: isGap ? '3 3' : undefined,
+                      color: count > 0 ? color : '#E11D48',
+                      weight: count > 0 ? 2 : 1.3,
+                      fillColor: count > 0 ? color : '#FDA4AF',
+                      fillOpacity: count > 0 ? 0.24 : 0.14,
+                      dashArray: count === 0 ? '4 4' : undefined,
                     }}
                     eventHandlers={{
                       click: () => {
+                        if (dropPinMode) return;
                         onSelectState(st.stateId);
-                        setCameraCmd(prev => ({ type: 'states', stateIds: [st.stateId], nonce: prev.nonce + 1 }));
-                      },
-                    }}
-                  >
-                    <LeafletTooltip direction="top" offset={[0, -8]}>
-                      <span className="text-[11px] font-semibold">
-                        {st.stateName}: {st.actualTotal} active{st.targetTotal > 0 ? ` / ${st.targetTotal} target` : ''} ({st.criticalGapLocalities} 0-staff gaps)
-                      </span>
-                    </LeafletTooltip>
-                  </CircleMarker>
-                );
-              })}
-
-            {/* State Count Pills */}
-            {showStateBadges &&
-              filteredStates.map(st => {
-                const center = STATE_CENTROIDS[st.stateId];
-                if (!center) return null;
-                const pillColor =
-                  colorMode === 'hub' ? hubPalette[st.hubId]?.fill ?? '#2563eb' : STATUS_COLORS[st.status].fill;
-                return (
-                  <Marker
-                    key={`pill-${st.stateId}-${st.actualTotal}-${selectedStateId === st.stateId}-${colorMode}-${isDarkMap}`}
-                    position={center}
-                    icon={createStateBadgeIcon(st.stateName, st.actualTotal, st.targetTotal, pillColor, selectedStateId === st.stateId, isDarkMap)}
-                    eventHandlers={{
-                      click: () => {
-                        onSelectState(st.stateId);
-                        setCameraCmd(prev => ({ type: 'states', stateIds: [st.stateId], nonce: prev.nonce + 1 }));
+                        setCameraCmd(prev => ({ type: 'state', stateId: st.stateId, nonce: prev.nonce + 1 }));
                       },
                     }}
                   />
                 );
               })}
 
-            {/* Individual Personnel / Submission GPS Pins */}
-            {mapMarkers.map(({ rec, coords, isExactGps, color }) => {
-              const rd = readinessByRecordId?.get(rec.id);
-              return (
-                <Marker
-                  key={`${rec.id}-${colorMode}`}
-                  position={coords}
-                  icon={iconCache(color, isExactGps)}
-                  eventHandlers={{
-                    click: () => {
-                      if (rec.resolvedStateId) onSelectState(rec.resolvedStateId);
-                    },
-                  }}
-                >
-                  <Popup>
-                    <div className="text-xs space-y-1.5 min-w-[215px]">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-bold text-slate-900 text-sm leading-tight">{rec.full_name ?? 'ODK Submission'}</p>
-                        <span
-                          className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${
-                            isExactGps ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                          }`}
-                        >
-                          {isExactGps ? 'Exact GPS' : 'State Pin'}
-                        </span>
-                      </div>
-                      <p className="text-slate-600">
-                        {rec.role ?? 'Field Team'}{rd ? ` · ${rd.scorePct}% Ready` : ''}
-                      </p>
-                      <p className="text-slate-800 font-medium">
-                        {rec.resolvedLocalityName}, {rec.resolvedStateName}
-                      </p>
-                      <p className="text-[11px] text-teal-700 font-semibold">{rec.resolvedHubName}</p>
-                      {rec.phone && <p className="text-[11px] text-slate-600">Phone: {rec.phone}</p>}
-                      {rec.timestamp && (
-                        <p className="text-[10px] text-slate-400">
-                          Submitted: {new Date(rec.timestamp).toLocaleString()}
+            {/* State Name & Count Labels (Pills / Minimal / Off) */}
+            {labelStyle !== 'off' &&
+              visibleStates.map(st => {
+                const center = STATE_CENTERS[st.stateId];
+                if (!center) return null;
+                const count = filteredRecordCountByState.counts.get(st.stateId) ?? 0;
+                const color = getStateColor(st.stateId);
+                return (
+                  <Marker
+                    key={`lbl-${st.stateId}-${labelStyle}-${count}-${selectedStateId === st.stateId}-${colorMode}-${isDarkMap}`}
+                    position={center}
+                    icon={createStateLabelIcon(st.stateName, count, color, selectedStateId === st.stateId, labelStyle, isDarkMap)}
+                    eventHandlers={{
+                      click: () => {
+                        if (dropPinMode) return;
+                        onSelectState(st.stateId);
+                        setCameraCmd(prev => ({ type: 'state', stateId: st.stateId, nonce: prev.nonce + 1 }));
+                      },
+                    }}
+                  />
+                );
+              })}
+
+            {/* Personnel GPS Pins */}
+            {showPins &&
+              markerPoints.map(pt => {
+                const pinColor =
+                  colorMode === 'role'
+                    ? ROLE_COLORS[pt.roleKey]
+                    : colorMode === 'readiness'
+                    ? pt.readiness?.isReady
+                      ? '#059669'
+                      : '#D97706'
+                    : getHubColor(pt.record.resolvedHubId, customHubs);
+                return (
+                  <Marker
+                    key={`pin-${pt.record.id}-${colorMode}`}
+                    position={[pt.lat, pt.lng]}
+                    icon={createPinIcon(pinColor, pt.isExactGps, pt.readiness?.isReady)}
+                  >
+                    <Popup>
+                      <div className="text-xs space-y-1.5 min-w-[200px]">
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-bold text-slate-900 leading-tight">{pt.record.full_name ?? 'Unnamed Staff'}</p>
+                          {pt.readiness && (
+                            <span
+                              className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${
+                                pt.readiness.isReady ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {pt.readiness.isReady ? 'Ready' : `${pt.readiness.readinessScore}%`}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-slate-600">
+                          {pt.record.resolvedHubName} · {pt.record.resolvedStateName}
                         </p>
-                      )}
-                      {onInspectRecord && (
-                        <button
-                          type="button"
-                          onClick={() => onInspectRecord(rec)}
-                          className="mt-1.5 w-full inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-md bg-[#0F2041] text-white text-[11px] font-semibold hover:bg-[#1D3461]"
-                        >
-                          <Eye className="w-3 h-3" />Inspect Full ODK Record
-                        </button>
-                      )}
+                        <p className="text-slate-500">
+                          Locality: <strong className="text-slate-700">{pt.record.resolvedLocalityName}</strong>
+                        </p>
+                        {pt.record.role && (
+                          <p className="text-slate-500">
+                            Role: <strong className="text-slate-700">{pt.record.role}</strong>
+                          </p>
+                        )}
+                        <p className="text-[10px] text-slate-400">
+                          {pt.isExactGps ? `Exact GPS (${pt.lat.toFixed(4)}, ${pt.lng.toFixed(4)})` : 'Mapped to state centroid'}
+                        </p>
+                        {onInspectRecord && (
+                          <button
+                            type="button"
+                            onClick={() => onInspectRecord(pt.record)}
+                            className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0F2041] text-white text-[11px] font-semibold hover:bg-[#1D3461]"
+                          >
+                            View Full ODK Profile →
+                          </button>
+                        )}
+                      </div>
+                    </Popup>
+                  </Marker>
+                );
+              })}
+
+            {/* Custom Operational User Pins */}
+            {showCustomPins &&
+              customPins.map(pin => (
+                <Marker
+                  key={pin.id}
+                  position={[pin.lat, pin.lng]}
+                  icon={createCustomPinIcon(pin.category)}
+                >
+                  <Tooltip direction="top" offset={[0, -22]}>
+                    <span className="text-xs font-semibold">{pin.label}</span>
+                  </Tooltip>
+                  <Popup>
+                    <div className="text-xs space-y-1.5 min-w-[160px]">
+                      <span
+                        className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold"
+                        style={{ backgroundColor: PIN_CATEGORY_META[pin.category].bg, color: PIN_CATEGORY_META[pin.category].color }}
+                      >
+                        {PIN_CATEGORY_META[pin.category].label}
+                      </span>
+                      <p className="font-bold text-slate-900">{pin.label}</p>
+                      <p className="text-[10px] text-slate-400 font-mono">
+                        {pin.lat.toFixed(4)}, {pin.lng.toFixed(4)} · {pin.createdAt}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => removeCustomPin(pin.id)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-600 hover:underline"
+                      >
+                        <Trash2 className="w-3 h-3" />Remove Pin
+                      </button>
                     </div>
                   </Popup>
                 </Marker>
-              );
-            })}
+              ))}
           </MapContainer>
+
+          {/* FLOATING ADVANCED FILTERS PANEL (Left Glass Overlay) */}
+          {filtersOpen && (
+            <div className="absolute top-3 left-3 z-[400] w-72 max-h-[calc(100%-24px)] overflow-y-auto rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-md shadow-xl p-3.5 space-y-3 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                  <Filter className="w-3.5 h-3.5 text-teal-600" />
+                  Map Filters
+                </span>
+                <div className="flex items-center gap-2">
+                  {activeFilterChips.length > 0 && (
+                    <button type="button" onClick={clearAllMapFilters} className="text-[11px] font-semibold text-rose-600 hover:underline">
+                      Reset
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setFiltersOpen(false)} className="text-slate-400 hover:text-slate-700">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Coverage Health</label>
+                  <select
+                    value={mapStatusFilter}
+                    onChange={e => setMapStatusFilter(e.target.value as any)}
+                    className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
+                  >
+                    <option value="__all__">All Coverage States</option>
+                    <option value="covered">Covered Only</option>
+                    <option value="understaffed">Understaffed Only</option>
+                    <option value="critical_gap">Critical Gap (0 Staff)</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Role</label>
+                    <select
+                      value={mapRoleFilter}
+                      onChange={e => setMapRoleFilter(e.target.value as any)}
+                      className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
+                    >
+                      <option value="__all__">All Roles</option>
+                      <option value="supervisor">Supervisors</option>
+                      <option value="coordinator">Coordinators</option>
+                      <option value="enumerator">Enumerators</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Readiness</label>
+                    <select
+                      value={mapReadinessFilter}
+                      onChange={e => setMapReadinessFilter(e.target.value as any)}
+                      className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
+                    >
+                      <option value="__all__">All Staff</option>
+                      <option value="ready">Ready to Deploy</option>
+                      <option value="pending">Pending Only</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Gender</label>
+                    <select
+                      value={mapGenderFilter}
+                      onChange={e => setMapGenderFilter(e.target.value as any)}
+                      className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
+                    >
+                      <option value="__all__">All Genders</option>
+                      <option value="male">Male</option>
+                      <option value="female">Female</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">GPS Precision</label>
+                    <select
+                      value={mapGpsFilter}
+                      onChange={e => setMapGpsFilter(e.target.value as any)}
+                      className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
+                    >
+                      <option value="__all__">All Locations</option>
+                      <option value="exact">Exact GPS Only</option>
+                      <option value="centroid">Centroid Only</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Mobility &amp; Compliance</label>
+                  <select
+                    value={mapSpecialFilter}
+                    onChange={e => setMapSpecialFilter(e.target.value as any)}
+                    className="w-full h-8 px-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
+                  >
+                    <option value="__all__">No Special Filter</option>
+                    <option value="surge">Surge / Multi-Locality Staff</option>
+                    <option value="wfp_id">Has WFP Registration ID</option>
+                    <option value="proxy_bank">Proxy Bank Account Flagged</option>
+                  </select>
+                </div>
+
+                <label className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 cursor-pointer">
+                  <span className="font-medium text-slate-700">Hide 0-Staff States</span>
+                  <input
+                    type="checkbox"
+                    checked={hideZeroStates}
+                    onChange={e => setHideZeroStates(e.target.checked)}
+                    className="rounded border-slate-300 text-teal-600 focus:ring-teal-500"
+                  />
+                </label>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                <span>Matching staff: <strong className="text-slate-900">{filteredRecords.length}</strong></span>
+                <span>States: <strong className="text-slate-900">{visibleStates.length}</strong></span>
+              </div>
+            </div>
+          )}
+
+          {/* FLOATING GIS CUSTOMIZATION & LAYERS PANEL (Right Glass Overlay) */}
+          {customizeOpen && (
+            <div className="absolute top-3 right-3 z-[400] w-76 max-h-[calc(100%-24px)] overflow-y-auto rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-md shadow-xl p-3.5 space-y-3.5 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-600" />
+                  Customize Map &amp; Layers
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={resetVisualStyle}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-900"
+                    title="Reset style defaults"
+                  >
+                    <RotateCcw className="w-3 h-3" />Reset
+                  </button>
+                  <button type="button" onClick={() => setCustomizeOpen(false)} className="text-slate-400 hover:text-slate-700">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Basemap Selector */}
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Basemap Style</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {([
+                    { id: 'light', label: 'Light', icon: Globe2 },
+                    { id: 'streets', label: 'Streets', icon: MapIcon },
+                    { id: 'topo', label: 'Terrain', icon: Mountain },
+                    { id: 'dark', label: 'Dark Ops', icon: Moon },
+                    { id: 'satellite', label: 'Satellite', icon: Satellite },
+                  ] as const).map(bm => {
+                    const Icon = bm.icon;
+                    const active = basemap === bm.id;
+                    return (
+                      <button
+                        key={bm.id}
+                        type="button"
+                        onClick={() => setBasemap(bm.id)}
+                        className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-semibold transition-colors ${
+                          active
+                            ? 'bg-[#0F2041] text-white border-[#0F2041]'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Icon className="w-3 h-3" />
+                        {bm.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Choropleth Color Metric */}
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Color States By</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {([
+                    { id: 'hub', label: 'Area Office' },
+                    { id: 'status', label: 'Coverage Health' },
+                    { id: 'readiness', label: 'Readiness %' },
+                    { id: 'density', label: 'Staff Density' },
+                    { id: 'role', label: 'Dominant Role' },
+                  ] as const).map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setColorMode(opt.id)}
+                      className={`px-2 py-1.5 rounded-lg border text-[11px] font-semibold text-left transition-colors ${
+                        colorMode === opt.id
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Layer Add / Remove Switches */}
+              <div className="space-y-2 border-t border-slate-100 pt-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Add / Remove Layers</p>
+                {[
+                  { label: 'Real State Boundaries', checked: showBoundaries, toggle: () => setShowBoundaries(v => !v) },
+                  { label: 'Personnel GPS Pins', checked: showPins, toggle: () => setShowPins(v => !v) },
+                  { label: 'Coverage Pulse Rings', checked: showDensityRings, toggle: () => setShowDensityRings(v => !v) },
+                  { label: 'Map Place Labels', checked: showSatLabels, toggle: () => setShowSatLabels(v => !v) },
+                  { label: `Custom Ops Pins (${customPins.length})`, checked: showCustomPins, toggle: () => setShowCustomPins(v => !v) },
+                ].map(item => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.toggle}
+                    className="w-full flex items-center justify-between px-2 py-1 rounded-lg hover:bg-slate-50 transition-colors"
+                  >
+                    <span className="font-medium text-slate-700">{item.label}</span>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        item.checked ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      {item.checked ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                      {item.checked ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              {/* Opacity & State Label Style */}
+              <div className="space-y-2.5 border-t border-slate-100 pt-2.5">
+                <div>
+                  <div className="flex items-center justify-between text-[11px] mb-1">
+                    <span className="font-semibold text-slate-600">Boundary Fill Opacity</span>
+                    <span className="font-mono font-bold text-slate-900">{fillOpacityPct}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={70}
+                    step={5}
+                    value={fillOpacityPct}
+                    onChange={e => setFillOpacityPct(Number(e.target.value))}
+                    className="w-full accent-teal-600"
+                  />
+                </div>
+
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">State Label Style</p>
+                  <div className="grid grid-cols-3 gap-1">
+                    {([
+                      { id: 'pills', label: 'Badges' },
+                      { id: 'minimal', label: 'Clean Text' },
+                      { id: 'off', label: 'Hidden' },
+                    ] as const).map(st => (
+                      <button
+                        key={st.id}
+                        type="button"
+                        onClick={() => setLabelStyle(st.id)}
+                        className={`px-2 py-1 rounded-md border text-[11px] font-semibold ${
+                          labelStyle === st.id
+                            ? 'bg-indigo-600 text-white border-indigo-600'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {customPins.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomPins([])}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-semibold hover:bg-rose-100"
+                  >
+                    <Trash2 className="w-3 h-3" />Clear All Custom Pins ({customPins.length})
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* FLOATING GLASS LEGEND (Bottom-Left) */}
+          <div className="pointer-events-none absolute bottom-3 left-3 z-[350] max-w-[80%]">
+            <div className="pointer-events-auto inline-flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 rounded-lg bg-white/92 backdrop-blur-md border border-slate-200/90 shadow-md text-[10.5px] text-slate-700">
+              {colorMode === 'hub' && hasHubList && (
+                <>
+                  {customHubs!.map(h => (
+                    <span key={h.id} className="inline-flex items-center gap-1 font-semibold">
+                      <span className="w-2.5 h-2.5 rounded-sm" style={{ backgroundColor: getHubColor(h.id, customHubs) }} />
+                      {h.name.replace(/\s+AO$/i, '')}
+                    </span>
+                  ))}
+                </>
+              )}
+              {colorMode === 'status' && (
+                <>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-600" />Covered</span>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-sm bg-amber-600" />Understaffed</span>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-sm bg-rose-600" />Critical Gap (0)</span>
+                </>
+              )}
+              {colorMode === 'readiness' && (
+                <>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-600" />80–100%</span>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-sm bg-teal-600" />50–79%</span>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-sm bg-amber-600" />25–49%</span>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-sm bg-rose-600" />&lt;25%</span>
+                </>
+              )}
+              {colorMode === 'density' && (
+                <>
+                  <span className="font-semibold text-slate-500">Staff Density:</span>
+                  <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-slate-300" />0</span>
+                  <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-sky-400" />Low</span>
+                  <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-teal-700" />Med</span>
+                  <span className="inline-flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-[#0F2041]" />High</span>
+                </>
+              )}
+              {colorMode === 'role' && (
+                <>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />Supervisor</span>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-full bg-teal-600" />Coordinator</span>
+                  <span className="inline-flex items-center gap-1 font-semibold"><span className="w-2.5 h-2.5 rounded-full bg-blue-600" />Enumerator</span>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* FLOATING COORDINATES & ZOOM HUD (Bottom-Right, above Leaflet attribution) */}
+          <div className="pointer-events-none absolute bottom-7 right-3 z-[350] hidden sm:block">
+            <div className="px-2.5 py-1 rounded-md bg-slate-900/75 backdrop-blur-sm text-[10px] font-mono text-slate-100 shadow-sm">
+              {cursorInfo.lat.toFixed(3)}°N, {cursorInfo.lng.toFixed(3)}°E · Z{cursorInfo.zoom}
+            </div>
+          </div>
         </div>
 
-        {/* Fullscreen Collapsible Right-Side Live State & Locality Inspector */}
+        {/* Fullscreen Collapsible Right-Side Live State & Locality Inspector Drawer */}
         {isFs && fsDrawerOpen && (
-          <aside className="w-[330px] max-w-[85vw] bg-white border-l border-slate-200 flex flex-col h-full shrink-0 z-[410] shadow-xl">
-            <div className="p-3.5 border-b border-slate-200 bg-slate-50 space-y-2">
+          <div className="w-80 xl:w-96 bg-white border-l border-slate-200 flex flex-col h-full shrink-0">
+            <div className="p-3 border-b border-slate-200 bg-slate-50 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Live State Inspector
-                </span>
-                <span className="text-[11px] font-semibold text-teal-700">
-                  {filteredStates.length} states
-                </span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Live State Inspector</span>
+                <span className="text-[11px] text-slate-500">{visibleStates.length} states</span>
               </div>
-              <div className="flex items-center gap-1 overflow-x-auto pb-1">
-                {filteredStates.map(st => {
-                  const sel = activeFsState?.stateId === st.stateId;
+              <div className="flex gap-1 overflow-x-auto pb-1">
+                {visibleStates.map(st => {
+                  const count = filteredRecordCountByState.counts.get(st.stateId) ?? 0;
+                  const active = selectedState?.stateId === st.stateId;
                   return (
                     <button
                       key={st.stateId}
                       type="button"
                       onClick={() => {
                         onSelectState(st.stateId);
-                        setCameraCmd(prev => ({ type: 'states', stateIds: [st.stateId], nonce: prev.nonce + 1 }));
+                        setCameraCmd(prev => ({ type: 'state', stateId: st.stateId, nonce: prev.nonce + 1 }));
                       }}
-                      className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold transition-colors ${
-                        sel
-                          ? 'bg-[#0F2041] text-white'
-                          : st.actualTotal > 0
-                            ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                            : 'bg-slate-200/80 text-slate-600 hover:bg-slate-200'
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                        active ? 'bg-[#0F2041] text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                       }`}
                     >
-                      {st.stateName} ({st.actualTotal})
+                      {st.stateName} ({count})
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {activeFsState ? (
-              <div className="flex-1 flex flex-col overflow-hidden">
-                <div className="p-3.5 border-b border-slate-100 space-y-1.5">
+            {selectedState ? (
+              <div className="flex-1 flex flex-col min-h-0">
+                <div className="p-3.5 border-b border-slate-100 space-y-2">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-teal-700">{activeFsState.hubName}</p>
-                      <h3 className="text-sm font-bold text-slate-900">{activeFsState.stateName}</h3>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-teal-700">{selectedState.hubName}</p>
+                      <h3 className="text-base font-bold text-slate-900">{selectedState.stateName}</h3>
                     </div>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                      <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                      {activeFsState.coveragePct}%
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-800">
+                      {selectedState.coveragePct}%
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-3 text-[11px] text-slate-600">
-                    <span>Active: <strong className="text-slate-900">{activeFsState.actualTotal}</strong></span>
-                    <span>Target: <strong className="text-slate-900">{activeFsState.targetTotal}</strong></span>
-                    <span className="text-rose-600 font-semibold">
-                      0-Staff: {activeFsState.criticalGapLocalities}/{activeFsState.totalLocalities}
-                    </span>
+                  <div className="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 py-1.5">
+                      <p className="text-slate-500 text-[10px]">Active</p>
+                      <p className="font-bold text-slate-900">{filteredRecordCountByState.counts.get(selectedState.stateId) ?? 0}</p>
+                    </div>
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 py-1.5">
+                      <p className="text-slate-500 text-[10px]">Target</p>
+                      <p className="font-bold text-slate-900">{selectedState.targetTotal}</p>
+                    </div>
+                    <div className="rounded-lg bg-rose-50 border border-rose-200/70 py-1.5">
+                      <p className="text-rose-600 text-[10px]">0-Staff</p>
+                      <p className="font-bold text-rose-700">
+                        {selectedState.criticalGapLocalities}/{selectedState.localities.length}
+                      </p>
+                    </div>
                   </div>
                 </div>
-                <div className="flex-1 overflow-y-auto divide-y divide-slate-100 px-3 py-1">
-                  {activeFsState.localities.map(loc => (
+
+                <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
+                  {selectedState.localities.map(loc => (
                     <button
                       key={loc.localityId}
                       type="button"
                       onClick={() => onInspectLocality?.(loc)}
-                      className="w-full py-2.5 px-1.5 flex items-center justify-between gap-2 hover:bg-slate-50 rounded text-left"
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 flex items-center justify-between gap-2 transition-colors"
                     >
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-800 truncate">{loc.localityName}</p>
-                        <p className="text-[11px] text-slate-400">
-                          Active: {loc.actualTotal}{loc.targetTotal > 0 ? ` / Target ${loc.targetTotal}` : ''}
+                        <p className="text-xs font-semibold text-slate-900 truncate">{loc.localityName}</p>
+                        <p className="text-[11px] text-slate-500">
+                          Active: <strong className="text-slate-700">{loc.actualTotal}</strong>
+                          {loc.targetTotal > 0 ? ` / ${loc.targetTotal}` : ''}
                         </p>
                       </div>
                       <span
@@ -1022,43 +1681,43 @@ export function OdkCoverageMap({
                           loc.status === 'covered'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : loc.status === 'understaffed'
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-red-50 text-red-700 border-red-200'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
                         }`}
                       >
-                        {loc.status === 'covered' ? 'Covered' : loc.status === 'understaffed' ? 'Understaffed' : '0-Staff'}
+                        {loc.status === 'covered' ? 'Covered' : loc.status === 'understaffed' ? `Gap -${loc.shortfall}` : '0-Staff'}
                       </span>
                     </button>
                   ))}
                 </div>
               </div>
             ) : (
-              <div className="p-6 text-center text-xs text-slate-400">No states match your filter.</div>
+              <div className="p-6 text-center text-xs text-slate-400">Select a state on the map to inspect localities.</div>
             )}
-          </aside>
+          </div>
         )}
       </div>
     </div>
   );
 
-  if (fullscreen && typeof document !== 'undefined') {
-    return (
-      <>
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 h-[520px] flex flex-col items-center justify-center gap-2 text-xs text-slate-500">
-          <Maximize2 className="w-5 h-5 text-teal-600" />
-          <span>GIS Command Center is open in Full Screen</span>
+  return (
+    <>
+      {!fullscreen ? (
+        renderMapShell(false)
+      ) : (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center text-xs text-slate-500 space-y-2">
+          <Globe2 className="w-6 h-6 text-teal-600 mx-auto" />
+          <p className="font-semibold text-slate-700">GIS Command Center is open in Full Screen</p>
           <button
             type="button"
             onClick={() => setFullscreen(false)}
-            className="px-3 py-1 rounded-md bg-[#0F2041] text-white font-semibold"
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-md bg-[#0F2041] text-white font-semibold"
           >
-            Return to Inline Map
+            <Minimize2 className="w-3.5 h-3.5" />Return to Inline View
           </button>
         </div>
-        {createPortal(renderMapBody(true), document.body)}
-      </>
-    );
-  }
-
-  return renderMapBody(false);
+      )}
+      {fullscreen && typeof document !== 'undefined' ? createPortal(renderMapShell(true), document.body) : null}
+    </>
+  );
 }

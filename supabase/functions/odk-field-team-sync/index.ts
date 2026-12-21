@@ -280,19 +280,26 @@ serve(async (req: Request) => {
   try {
     token = await createOdkSession(baseUrl, odkEmail, odkPassword);
 
-    // Discover form fields & linked entity list
-    const fieldsRaw = await odkGetJson<Array<{ path: string; name: string; type: string }>>(
-      `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}/fields?odata=true`,
-      token,
-    ).catch(() => []);
+    // Only fetch form fields on test or when not yet discovered (saves a full ODK round-trip on every sync)
+    const existingFields = Array.isArray(config.discovered_fields) ? config.discovered_fields : [];
+    const needFields = action === 'test' || existingFields.length === 0;
+    const [fieldsRaw, discoveredEntityList] = await Promise.all([
+      needFields
+        ? odkGetJson<Array<{ path: string; name: string; type: string }>>(
+            `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}/fields?odata=true`,
+            token,
+          ).catch(() => [])
+        : Promise.resolve([]),
+      config.entity_list_name
+        ? Promise.resolve(String(config.entity_list_name))
+        : discoverEntityListName(baseUrl, projectId, formId, token),
+    ]);
+
     const discoveredFields = fieldsRaw
       .filter(f => f.type !== 'structure' && f.type !== 'repeat')
       .map(f => f.path.replace(/^\//, '').replaceAll('/', '.'));
 
-    let entityListName: string | null = config.entity_list_name || null;
-    if (!entityListName) {
-      entityListName = await discoverEntityListName(baseUrl, projectId, formId, token);
-    }
+    const entityListName: string | null = discoveredEntityList || null;
 
     if (action === 'test') {
       await adminClient
@@ -328,98 +335,103 @@ serve(async (req: Request) => {
     let submissionsSynced = 0;
     const warnings: string[] = [];
 
-    // 1. Sync Linked Entity List (deduplicated personnel roster)
-    if (config.sync_entities && entityListName) {
-      try {
-        const entitiesUrl = `${baseUrl}/v1/projects/${projectId}/datasets/${encodeURIComponent(entityListName)}.svc/Entities?$top=500`;
-        const rawEntities = await fetchAllOdataPages(entitiesUrl, token);
-        const nowIso = new Date().toISOString();
-        const mappedEntities = rawEntities
-          .map(row => {
-            const sys = (row.__system ?? {}) as Record<string, unknown>;
-            const flat = flattenRecord(row);
-            const entityUuid = String(row.__id ?? sys.uuid ?? '');
-            if (!entityUuid) return null;
-            return {
-              config_id: config.id,
-              entity_uuid: entityUuid,
-              label: row.label != null ? String(row.label) : null,
-              full_name: pickField(flat, fieldMapping.full_name, FALLBACK_KEYS.full_name) ?? (row.label != null ? String(row.label) : null),
-              hub_raw: pickField(flat, fieldMapping.hub, FALLBACK_KEYS.hub),
-              state_raw: pickField(flat, fieldMapping.state, FALLBACK_KEYS.state),
-              locality_raw: pickField(flat, fieldMapping.locality, FALLBACK_KEYS.locality),
-              role: pickField(flat, fieldMapping.role, FALLBACK_KEYS.role),
-              gender: pickField(flat, fieldMapping.gender, FALLBACK_KEYS.gender),
-              phone: pickField(flat, fieldMapping.phone, FALLBACK_KEYS.phone),
-              email: pickField(flat, fieldMapping.email, FALLBACK_KEYS.email),
-              employment_status: pickField(flat, fieldMapping.status, FALLBACK_KEYS.status) ?? 'Active',
-              odk_created_at: sys.createdAt ? String(sys.createdAt) : null,
-              odk_updated_at: sys.updatedAt ? String(sys.updatedAt) : (sys.createdAt ? String(sys.createdAt) : null),
-              raw_data: row,
-              synced_at: nowIso,
-            };
-          })
-          .filter(Boolean);
+    // Run Entity List and Form Submissions sync in parallel for ~2x faster syncs
+    await Promise.all([
+      // 1. Sync Linked Entity List (deduplicated personnel roster)
+      (async () => {
+        if (!config.sync_entities || !entityListName) return;
+        try {
+          const entitiesUrl = `${baseUrl}/v1/projects/${projectId}/datasets/${encodeURIComponent(entityListName)}.svc/Entities?$top=500`;
+          const rawEntities = await fetchAllOdataPages(entitiesUrl, token!);
+          const nowIso = new Date().toISOString();
+          const mappedEntities = rawEntities
+            .map(row => {
+              const sys = (row.__system ?? {}) as Record<string, unknown>;
+              const flat = flattenRecord(row);
+              const entityUuid = String(row.__id ?? sys.uuid ?? '');
+              if (!entityUuid) return null;
+              return {
+                config_id: config.id,
+                entity_uuid: entityUuid,
+                label: row.label != null ? String(row.label) : null,
+                full_name: pickField(flat, fieldMapping.full_name, FALLBACK_KEYS.full_name) ?? (row.label != null ? String(row.label) : null),
+                hub_raw: pickField(flat, fieldMapping.hub, FALLBACK_KEYS.hub),
+                state_raw: pickField(flat, fieldMapping.state, FALLBACK_KEYS.state),
+                locality_raw: pickField(flat, fieldMapping.locality, FALLBACK_KEYS.locality),
+                role: pickField(flat, fieldMapping.role, FALLBACK_KEYS.role),
+                gender: pickField(flat, fieldMapping.gender, FALLBACK_KEYS.gender),
+                phone: pickField(flat, fieldMapping.phone, FALLBACK_KEYS.phone),
+                email: pickField(flat, fieldMapping.email, FALLBACK_KEYS.email),
+                employment_status: pickField(flat, fieldMapping.status, FALLBACK_KEYS.status) ?? 'Active',
+                odk_created_at: sys.createdAt ? String(sys.createdAt) : null,
+                odk_updated_at: sys.updatedAt ? String(sys.updatedAt) : (sys.createdAt ? String(sys.createdAt) : null),
+                raw_data: row,
+                synced_at: nowIso,
+              };
+            })
+            .filter(Boolean);
 
-        for (let i = 0; i < mappedEntities.length; i += 200) {
-          const batch = mappedEntities.slice(i, i + 200);
-          const { error: upErr } = await adminClient
-            .from('odk_field_team_entities')
-            .upsert(batch, { onConflict: 'config_id,entity_uuid' });
-          if (upErr) throw upErr;
+          for (let i = 0; i < mappedEntities.length; i += 200) {
+            const batch = mappedEntities.slice(i, i + 200);
+            const { error: upErr } = await adminClient
+              .from('odk_field_team_entities')
+              .upsert(batch, { onConflict: 'config_id,entity_uuid' });
+            if (upErr) throw upErr;
+          }
+          entitiesSynced = mappedEntities.length;
+        } catch (e) {
+          warnings.push(`Entity List sync warning: ${(e as Error).message}`);
         }
-        entitiesSynced = mappedEntities.length;
-      } catch (e) {
-        warnings.push(`Entity List sync warning: ${(e as Error).message}`);
-      }
-    }
+      })(),
 
-    // 2. Sync Form Submissions (live submission stream)
-    if (config.sync_submissions) {
-      try {
-        const subUrl = `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}.svc/Submissions?$top=500`;
-        const rawSubs = await fetchAllOdataPages(subUrl, token);
-        const nowIso = new Date().toISOString();
-        const mappedSubs = rawSubs
-          .map(row => {
-            const sys = (row.__system ?? {}) as Record<string, unknown>;
-            const flat = flattenRecord(row);
-            const instanceId = String(row.__id ?? '');
-            if (!instanceId) return null;
-            return {
-              config_id: config.id,
-              instance_id: instanceId,
-              submitter_name: sys.submitterName != null ? String(sys.submitterName) : null,
-              review_state: sys.reviewState != null ? String(sys.reviewState) : 'received',
-              full_name: pickField(flat, fieldMapping.full_name, FALLBACK_KEYS.full_name),
-              hub_raw: pickField(flat, fieldMapping.hub, FALLBACK_KEYS.hub),
-              state_raw: pickField(flat, fieldMapping.state, FALLBACK_KEYS.state),
-              locality_raw: pickField(flat, fieldMapping.locality, FALLBACK_KEYS.locality),
-              role: pickField(flat, fieldMapping.role, FALLBACK_KEYS.role),
-              gender: pickField(flat, fieldMapping.gender, FALLBACK_KEYS.gender),
-              phone: pickField(flat, fieldMapping.phone, FALLBACK_KEYS.phone),
-              email: pickField(flat, fieldMapping.email, FALLBACK_KEYS.email),
-              employment_status: pickField(flat, fieldMapping.status, FALLBACK_KEYS.status) ?? 'Active',
-              submitted_at: sys.submissionDate ? String(sys.submissionDate) : null,
-              odk_updated_at: sys.updatedAt ? String(sys.updatedAt) : (sys.submissionDate ? String(sys.submissionDate) : null),
-              raw_data: row,
-              synced_at: nowIso,
-            };
-          })
-          .filter(Boolean);
+      // 2. Sync Form Submissions (live submission stream)
+      (async () => {
+        if (!config.sync_submissions) return;
+        try {
+          const subUrl = `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}.svc/Submissions?$top=500`;
+          const rawSubs = await fetchAllOdataPages(subUrl, token!);
+          const nowIso = new Date().toISOString();
+          const mappedSubs = rawSubs
+            .map(row => {
+              const sys = (row.__system ?? {}) as Record<string, unknown>;
+              const flat = flattenRecord(row);
+              const instanceId = String(row.__id ?? '');
+              if (!instanceId) return null;
+              return {
+                config_id: config.id,
+                instance_id: instanceId,
+                submitter_name: sys.submitterName != null ? String(sys.submitterName) : null,
+                review_state: sys.reviewState != null ? String(sys.reviewState) : 'received',
+                full_name: pickField(flat, fieldMapping.full_name, FALLBACK_KEYS.full_name),
+                hub_raw: pickField(flat, fieldMapping.hub, FALLBACK_KEYS.hub),
+                state_raw: pickField(flat, fieldMapping.state, FALLBACK_KEYS.state),
+                locality_raw: pickField(flat, fieldMapping.locality, FALLBACK_KEYS.locality),
+                role: pickField(flat, fieldMapping.role, FALLBACK_KEYS.role),
+                gender: pickField(flat, fieldMapping.gender, FALLBACK_KEYS.gender),
+                phone: pickField(flat, fieldMapping.phone, FALLBACK_KEYS.phone),
+                email: pickField(flat, fieldMapping.email, FALLBACK_KEYS.email),
+                employment_status: pickField(flat, fieldMapping.status, FALLBACK_KEYS.status) ?? 'Active',
+                submitted_at: sys.submissionDate ? String(sys.submissionDate) : null,
+                odk_updated_at: sys.updatedAt ? String(sys.updatedAt) : (sys.submissionDate ? String(sys.submissionDate) : null),
+                raw_data: row,
+                synced_at: nowIso,
+              };
+            })
+            .filter(Boolean);
 
-        for (let i = 0; i < mappedSubs.length; i += 200) {
-          const batch = mappedSubs.slice(i, i + 200);
-          const { error: upErr } = await adminClient
-            .from('odk_field_team_submissions')
-            .upsert(batch, { onConflict: 'config_id,instance_id' });
-          if (upErr) throw upErr;
+          for (let i = 0; i < mappedSubs.length; i += 200) {
+            const batch = mappedSubs.slice(i, i + 200);
+            const { error: upErr } = await adminClient
+              .from('odk_field_team_submissions')
+              .upsert(batch, { onConflict: 'config_id,instance_id' });
+            if (upErr) throw upErr;
+          }
+          submissionsSynced = mappedSubs.length;
+        } catch (e) {
+          warnings.push(`Submissions sync warning: ${(e as Error).message}`);
         }
-        submissionsSynced = mappedSubs.length;
-      } catch (e) {
-        warnings.push(`Submissions sync warning: ${(e as Error).message}`);
-      }
-    }
+      })(),
+    ]);
 
     const durationMs = Date.now() - startedAt;
     const finalStatus = warnings.length > 0 ? 'partial' : 'success';

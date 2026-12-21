@@ -149,6 +149,8 @@ function OdkDashboardInner({
   const [targetsOpen, setTargetsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [syncElapsedSec, setSyncElapsedSec] = useState(0);
+  const [lastSyncDetail, setLastSyncDetail] = useState<{ status: 'success' | 'partial' | 'error'; message: string; at: string } | null>(null);
   const [exportingExcel, setExportingExcel] = useState(false);
   const [exportingTabExcel, setExportingTabExcel] = useState(false);
   const [mapLocalityFilter, setMapLocalityFilter] = useState<'all' | 'active' | 'gaps'>('all');
@@ -389,9 +391,23 @@ function OdkDashboardInner({
     setSearch('');
   };
 
+  useEffect(() => {
+    if (!syncing) {
+      setSyncElapsedSec(0);
+      return;
+    }
+    const t0 = Date.now();
+    const timer = window.setInterval(() => {
+      setSyncElapsedSec(Math.floor((Date.now() - t0) / 1000));
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [syncing]);
+
   const handleSyncNow = async () => {
     if (syncing || publicMode) return;
     setSyncing(true);
+    setSyncElapsedSec(0);
+    const t0 = Date.now();
     try {
       const { data, errorMessage } = await invokeOdkSyncFunction(supabase as any, {
         action: 'sync',
@@ -399,18 +415,35 @@ function OdkDashboardInner({
         triggerType: 'manual',
       });
       if (errorMessage) {
+        setLastSyncDetail({ status: 'error', message: errorMessage, at: new Date().toLocaleTimeString() });
         toast({ title: 'ODK Sync Attention Required', description: errorMessage, variant: 'destructive' });
         return;
       }
+      const elapsedSec = ((Date.now() - t0) / 1000).toFixed(1);
+      const summary =
+        data?.message ??
+        `Synced ${data?.entitiesSynced ?? 0} entities and ${data?.submissionsSynced ?? 0} submissions in ${elapsedSec}s.`;
+      setLastSyncDetail({
+        status: data?.status === 'partial' ? 'partial' : 'success',
+        message: summary,
+        at: new Date().toLocaleTimeString(),
+      });
+      await Promise.all([
+        qc.refetchQueries({ queryKey: ['odk-sync-config'] }),
+        qc.refetchQueries({ queryKey: ['odk-field-team-entities'] }),
+        qc.refetchQueries({ queryKey: ['odk-field-team-submissions'] }),
+        qc.refetchQueries({ queryKey: ['odk-sync-runs'] }),
+      ]);
       toast({
         title: 'ODK Central synced',
-        description: data?.message ?? `Synced ${data?.entitiesSynced ?? 0} entities and ${data?.submissionsSynced ?? 0} submissions.`,
+        description: summary,
       });
-      invalidateAll();
     } catch (e) {
+      const msg = (e as Error).message || 'Could not reach the ODK sync Edge Function.';
+      setLastSyncDetail({ status: 'error', message: msg, at: new Date().toLocaleTimeString() });
       toast({
         title: 'ODK Sync Failed',
-        description: (e as Error).message || 'Could not reach the ODK sync Edge Function.',
+        description: msg,
         variant: 'destructive',
       });
     } finally {
@@ -585,13 +618,44 @@ function OdkDashboardInner({
                 Last synced: {config?.last_sync_at ? new Date(config.last_sync_at).toLocaleString() : 'Not synced yet'}
               </span>
               <span>·</span>
-              <span>Roster Entities: <strong>{entities.length}</strong></span>
+              <span className="inline-flex items-center gap-1">
+                Roster Entities:{' '}
+                {entitiesQuery.isLoading ? (
+                  <Loader2 className="w-3 h-3 animate-spin text-teal-200" />
+                ) : (
+                  <strong>{entities.length}</strong>
+                )}
+              </span>
               <span>·</span>
-              <span>Live Submissions: <strong>{submissions.length}</strong></span>
+              <span className="inline-flex items-center gap-1">
+                Live Submissions:{' '}
+                {submissionsQuery.isLoading ? (
+                  <Loader2 className="w-3 h-3 animate-spin text-teal-200" />
+                ) : (
+                  <strong>{submissions.length}</strong>
+                )}
+              </span>
               {bi.velocity.submittedToday > 0 && (
                 <>
                   <span>·</span>
                   <span className="text-emerald-200 font-semibold">+{bi.velocity.submittedToday} today</span>
+                </>
+              )}
+              {(lastSyncDetail?.message || config?.last_sync_message) && (
+                <>
+                  <span>·</span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                      (lastSyncDetail?.status ?? config?.last_sync_status) === 'error'
+                        ? 'bg-rose-500/25 text-rose-100 border border-rose-300/30'
+                        : (lastSyncDetail?.status ?? config?.last_sync_status) === 'partial'
+                        ? 'bg-amber-500/25 text-amber-100 border border-amber-300/30'
+                        : 'bg-emerald-500/20 text-emerald-100 border border-emerald-300/25'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    {lastSyncDetail?.message ?? config?.last_sync_message}
+                  </span>
                 </>
               )}
             </p>
@@ -609,7 +673,7 @@ function OdkDashboardInner({
                   data-testid="btn-odk-sync-now"
                 >
                   {syncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                  Sync Now
+                  {syncing ? `Syncing… ${syncElapsedSec > 0 ? `${syncElapsedSec}s` : ''}` : 'Sync Now'}
                 </Button>
                 <Button
                   type="button"
@@ -680,11 +744,55 @@ function OdkDashboardInner({
         </div>
       </div>
 
-      {/* Setup / Connection Banners */}
-      {configQuery.isLoading && (
-        <div className="rounded-xl border border-slate-200 bg-white p-6 flex items-center justify-center gap-2.5 text-xs font-medium text-slate-600 shadow-sm">
-          <Loader2 className="w-4 h-4 animate-spin text-teal-600" />
-          Loading live ODK Area Offices, targets, and submissions…
+      {/* Setup / Connection / Live Data Banners */}
+      {(configQuery.isLoading || entitiesQuery.isLoading || submissionsQuery.isLoading) && (
+        <div className="rounded-xl border border-teal-200 bg-teal-50/70 px-4 py-3 flex items-center justify-between gap-2.5 text-xs font-medium text-teal-900 shadow-sm">
+          <span className="inline-flex items-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-teal-600 shrink-0" />
+            {configQuery.isLoading
+              ? 'Loading live ODK Area Offices, targets, and configuration…'
+              : 'Loading live ODK roster entities and submissions from Supabase…'}
+          </span>
+          {config?.last_entity_count != null && config.last_entity_count > 0 && (
+            <span className="text-[11px] text-teal-700 font-semibold">
+              Last sync: {config.last_entity_count} entities · {config.last_submission_count ?? 0} submissions
+            </span>
+          )}
+        </div>
+      )}
+
+      {syncing && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-950 shadow-sm">
+          <span className="inline-flex items-center gap-2 font-medium">
+            <Loader2 className="w-4 h-4 animate-spin text-emerald-600 shrink-0" />
+            Syncing live data from ODK Central (pulling roster entities &amp; form submissions in parallel)…
+          </span>
+          <span className="font-mono text-[11px] font-semibold text-emerald-700 tabular-nums">
+            {syncElapsedSec}s elapsed
+          </span>
+        </div>
+      )}
+
+      {(entitiesQuery.isError || submissionsQuery.isError) && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-rose-900">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">Could not load live ODK roster / submissions</p>
+              <p className="text-rose-700 mt-0.5">
+                {String((entitiesQuery.error as Error)?.message ?? (submissionsQuery.error as Error)?.message ?? 'Network or permission error while reading Supabase.')}
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => invalidateAll()}
+            className="h-8 text-xs border-rose-300 text-rose-800 hover:bg-rose-100"
+          >
+            <RefreshCw className="w-3.5 h-3.5 mr-1.5" />Retry
+          </Button>
         </div>
       )}
 

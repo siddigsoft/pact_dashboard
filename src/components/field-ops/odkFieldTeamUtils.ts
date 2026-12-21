@@ -959,7 +959,14 @@ async function extractEdgeFunctionError(error: any): Promise<string> {
   return String(error?.message || 'Edge Function request failed.');
 }
 
-let preferredOdkEdgeFn: string | null = null;
+const PREFERRED_EDGE_FN_KEY = 'pact_odk_preferred_edge_fn';
+let preferredOdkEdgeFn: string | null = (() => {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(PREFERRED_EDGE_FN_KEY) : null;
+  } catch {
+    return null;
+  }
+})();
 
 export async function invokeOdkSyncFunction(
   supabaseClient: { functions: { invoke: (fn: string, opts: { body: Record<string, unknown> }) => Promise<{ data: any; error: any }> } },
@@ -976,6 +983,11 @@ export async function invokeOdkSyncFunction(
     const { data, error } = await supabaseClient.functions.invoke(fnName, { body });
     if (!error) {
       preferredOdkEdgeFn = fnName;
+      try {
+        if (typeof window !== 'undefined') window.localStorage.setItem(PREFERRED_EDGE_FN_KEY, fnName);
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
       if (data?.error) return { data, errorMessage: String(data.error) };
       return { data, errorMessage: null };
     }
