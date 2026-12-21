@@ -183,6 +183,8 @@ export const getWorkflowMenuGroups = (
   const canSeeAnalytics = !isSMT && (isAdmin || isSuperAdmin || isICT || isFinancialAdmin || isAuditor || isFOM || isProjectManager || isCountryDirector || isSeniorManagement || perms.reports);
   if (canSeeAnalytics && !isHidden('/analytics'))
     dataItems.push({ id: 'analytics-hub', title: 'Analytics Hub', url: '/analytics', icon: BarChart3, priority: 1, isPinned: isPinned('/analytics') });
+  if (canSeeAnalytics && !isHidden('/odk-dashboard'))
+    dataItems.push({ id: 'odk-dashboard', title: 'ODK Dashboard', url: '/odk-dashboard', icon: Compass, priority: 2, isPinned: isPinned('/odk-dashboard') });
   if (dataItems.length) groups.push({ id: 'reports', label: 'Analytics & Reports', order: 5.5, items: dataItems });
 
   // 8. HR Hub

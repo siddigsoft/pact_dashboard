@@ -131,6 +131,8 @@ const ReconciliationDashboard = lazy(() => import('./pages/ReconciliationDashboa
 const QuestionnaireAnalytics = lazy(() => import('./pages/QuestionnaireAnalytics'));
 const DCTPDMDashboard = lazy(() => import('./pages/DCTPDMDashboard'));
 const DCTPDMPublicPage = lazy(() => import('./pages/DCTPDMPublicPage'));
+const OdkFieldTeamCoverage = lazy(() => import('./pages/OdkFieldTeamCoverage'));
+const OdkPublicDashboardPage = lazy(() => import('./pages/OdkPublicDashboardPage'));
 const ExternalContributorPage = lazy(() => import('./pages/ExternalContributorPage'));
 const NotificationPreferences = lazy(() => import('./pages/NotificationPreferences'));
 const NotificationHistory = lazy(() => import('./pages/NotificationHistory'));
@@ -447,7 +449,8 @@ const AuthGuard = ({ children }) => {
     location.pathname.startsWith('/workspace/guest/') ||
     location.pathname.startsWith('/s/') ||
     location.pathname.startsWith('/ext/') ||
-    location.pathname === '/pdm-report';
+    location.pathname === '/pdm-report' ||
+    location.pathname === '/odk-report';
 
   // Wait for initial auth hydration to complete before deciding.
   // Public share/view pages must not wait — guests have no session.
@@ -461,7 +464,7 @@ const AuthGuard = ({ children }) => {
 
   if (
     !currentUser &&
-    !['/', '/auth', '/login', '/register', '/registration-success', '/forgot-password', '/reset-password', '/documentation', '/mobile-documentation', '/email-preview', '/pdm-report', '/staff-onboarding', '/privacy-policy'].includes(location.pathname) &&
+    !['/', '/auth', '/login', '/register', '/registration-success', '/forgot-password', '/reset-password', '/documentation', '/mobile-documentation', '/email-preview', '/pdm-report', '/odk-report', '/staff-onboarding', '/privacy-policy'].includes(location.pathname) &&
     !location.pathname.startsWith('/demo/') &&
     !location.pathname.startsWith('/view/') &&
     !location.pathname.startsWith('/workspace/share/') &&
@@ -494,6 +497,7 @@ const AppRoutes = () => {
       <Route path="/email-preview" element={<EmailPreviewPage />} />
       <Route path="/staff-onboarding" element={<Navigate to="/hr?tab=onboarding" replace />} />
       <Route path="/pdm-report" element={<DCTPDMPublicPage />} />
+      <Route path="/odk-report" element={<OdkPublicDashboardPage />} />
       <Route path="/privacy-policy" element={<PrivacyPolicy />} />
       <Route path="/view/:fileId" element={<FileViewer />} />
       <Route path="/workspace/share/folder/:folderId" element={<WorkspaceFolderShare />} />
@@ -505,6 +509,7 @@ const AppRoutes = () => {
       {/* Protected routes */}
   <Route element={<AuthGuard><PageRouteGuard><MainLayout /></PageRouteGuard></AuthGuard>}>
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/odk-dashboard" element={<OdkFieldTeamCoverage />} />
         <Route path="/mmp" element={<MMP />} />
         <Route path="/mmp/upload" element={<MMPUpload />} />
         <Route path="/mmp/incentive-settings" element={<IncentiveSettingsPage />} />
@@ -834,12 +839,13 @@ function App() {
   // This route has its own login gate (DCTPDMPublicPage) and must NEVER be
   // intercepted by SessionGuard, AuthGuard, MobilePermissionGuard, or any
   // notification/broadcast overlay.
-  if (window.location.pathname === '/pdm-report') {
+  if (window.location.pathname === '/pdm-report' || window.location.pathname === '/odk-report') {
+    const isOdkReport = window.location.pathname === '/odk-report';
     // Auto-reload once if a stale chunk was the cause (common after Vercel deploys).
     // Uses a session flag so we don't loop endlessly on genuine errors.
     const PDMFallback = () => {
       useEffect(() => {
-        const key = 'pdm_eb_reloaded';
+        const key = isOdkReport ? 'odk_eb_reloaded' : 'pdm_eb_reloaded';
         if (!sessionStorage.getItem(key)) {
           sessionStorage.setItem(key, '1');
           window.location.reload();
@@ -851,7 +857,7 @@ function App() {
             <p style={{ color: '#DC2626', fontWeight: '700', marginBottom: '12px', fontSize: '15px' }}>Failed to load the report.</p>
             <p style={{ color: '#6B7280', fontSize: '12px', marginBottom: '16px' }}>This may be a temporary issue. Click Refresh to try again.</p>
             <button
-              onClick={() => { sessionStorage.removeItem('pdm_eb_reloaded'); window.location.reload(); }}
+              onClick={() => { sessionStorage.removeItem(isOdkReport ? 'odk_eb_reloaded' : 'pdm_eb_reloaded'); window.location.reload(); }}
               style={{ padding: '10px 20px', background: '#1D3461', color: '#fff', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: '600', fontSize: '13px' }}
             >
               Refresh
@@ -872,6 +878,7 @@ function App() {
               }>
                 <Routes>
                   <Route path="/pdm-report" element={<DCTPDMPublicPage />} />
+                  <Route path="/odk-report" element={<OdkPublicDashboardPage />} />
                 </Routes>
               </Suspense>
             </Router>

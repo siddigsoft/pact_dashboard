@@ -51,7 +51,6 @@ export const HUB_TAB_REGISTRY: HubDef[] = [
         sectionLabel: 'Teams & Maps',
         tabs: [
           { tabId: 'field-team', label: 'Field Team', description: 'Field team map, roster, and availability.' },
-          { tabId: 'odk-field-team', label: 'ODK Field Team', description: 'Live ODK Central field team coverage and gap analysis across hubs, states, and localities.' },
           { tabId: 'map', label: 'Field Map', description: 'Map registered sites, hubs, and field team positions.' },
           { tabId: 'field-operation-manager', label: 'Field Operation Manager', description: 'Coordinate active field operations across hubs.' },
         ],

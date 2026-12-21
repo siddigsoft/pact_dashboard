@@ -2,21 +2,20 @@ import { Suspense } from 'react';
 import { lazyWithRetry as lazy } from '@/lib/chunk-load-recovery';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Loader2, ClipboardList, ClipboardCheck, Activity, Map, MapPin, Compass, Radio,
+  Loader2, ClipboardList, ClipboardCheck, Activity, Map, MapPin, Compass,
 } from 'lucide-react';
 import { HubLayout } from '@/components/ui/hub-layout';
 
 const MonitoringFormPanel     = lazy(() => import('./MonitoringForm'));
 const CoverageMapPanel        = lazy(() => import('./CoverageMap'));
 const FieldTeamPanel          = lazy(() => import('./FieldTeam'));
-const OdkFieldTeamPanel       = lazy(() => import('./OdkFieldTeamCoverage'));
 const AdvancedMapPanel        = lazy(() => import('./AdvancedMap'));
 const FieldOpManagerPanel     = lazy(() => import('./FieldOperationManager'));
 
 type FOSection = 'monitoring' | 'teams';
 type FOTab =
   | 'monitoring-form' | 'coverage-map'
-  | 'field-team' | 'odk-field-team' | 'map' | 'field-operation-manager';
+  | 'field-team' | 'map' | 'field-operation-manager';
 
 interface TabDef { id: FOTab; label: string; icon: React.ElementType; description: string }
 interface SectionDef { id: FOSection; label: string; icon: React.ElementType; color: string; description: string; tabs: TabDef[] }
@@ -45,10 +44,6 @@ const SECTIONS: SectionDef[] = [
         description: 'View and manage field team rosters — staff assignments per hub, data collector lists, role confirmations, and deployment readiness.',
       },
       {
-        id: 'odk-field-team', label: 'ODK Field Team', icon: Radio,
-        description: 'Live auto-synced ODK Central field team roster and submissions — track staffing coverage and gaps across every hub, state, and locality.',
-      },
-      {
         id: 'map', label: 'Field Map', icon: Map,
         description: 'Interactive geographic map showing all registered sites, hubs, and field team positions with filtering by state, locality, and programme.',
       },
@@ -67,7 +62,6 @@ const PanelMap: Record<FOTab, React.LazyExoticComponent<any>> = {
   'monitoring-form': MonitoringFormPanel,
   'coverage-map': CoverageMapPanel,
   'field-team': FieldTeamPanel,
-  'odk-field-team': OdkFieldTeamPanel,
   'map': AdvancedMapPanel,
   'field-operation-manager': FieldOpManagerPanel,
 };
