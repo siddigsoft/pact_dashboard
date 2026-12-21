@@ -1473,6 +1473,9 @@ function OdkDashboardInner({
           submissions={submissionAnalysis.resolvedRecords}
           bi={globalBi}
           configSlug={config?.slug ?? 'field_team_2027'}
+          canManage={canManage}
+          publicMode={publicMode}
+          onReviewUpdated={invalidateAll}
           onClose={() => setSelectedRecord(null)}
         />
       )}

@@ -17,6 +17,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   Activity,
+  Bookmark,
   CheckCircle2,
   Crosshair,
   Download,
@@ -45,6 +46,7 @@ import {
   X,
 } from 'lucide-react';
 import { sudanRealStateBoundaries } from '@/data/sudanRealBoundaries';
+import { sudanLocalityBoundaries } from '@/data/sudanLocalityBoundaries';
 import type {
   CoverageStatus,
   LocalityGapRow,
@@ -81,6 +83,34 @@ interface CustomMapPin {
   category: 'office' | 'alert' | 'priority' | 'note';
   radiusKm?: number;
   createdAt: string;
+}
+
+interface SavedMapView {
+  id: string;
+  name: string;
+  basemap: MapBasemap;
+  colorMode: MapColorMode;
+  showBoundaries: boolean;
+  showLocalityBoundaries: boolean;
+  showPins: boolean;
+  showDensityRings: boolean;
+  showAoLinks: boolean;
+  fillOpacityPct: number;
+  borderWidth: number;
+  borderDashed: boolean;
+  labelStyle: LabelStyle;
+  mapHubFocus: string;
+  center: [number, number];
+  zoom: number;
+}
+
+const SAVED_VIEWS_STORAGE_KEY = 'pact_odk_saved_map_views_v1';
+
+function normalizeLocalityKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\b(al|el|as|ar|az|ad|an|at|ash)\b[\s-]*/g, '')
+    .replace(/[^a-z0-9]/g, '');
 }
 
 const AO_HQ_COORDS: Record<string, [number, number]> = {
@@ -315,7 +345,7 @@ function MapController({
   onMapClickForMeasure,
   onCursorMove,
 }: {
-  command: { type: 'sudan' | 'fit_pins' | 'state' | 'hub'; stateId?: string; hubStateIds?: string[]; nonce: number };
+  command: { type: 'sudan' | 'fit_pins' | 'state' | 'hub' | 'view'; stateId?: string; hubStateIds?: string[]; center?: [number, number]; zoom?: number; nonce: number };
   points: Array<{ lat: number; lng: number }>;
   fullscreen: boolean;
   drawerOpen: boolean;
@@ -371,6 +401,8 @@ function MapController({
       } else if (coords.length > 1) {
         map.fitBounds(L.latLngBounds(coords), { padding: [55, 55], maxZoom: 7, animate: true });
       }
+    } else if (command.type === 'view' && command.center && command.zoom != null) {
+      map.flyTo(command.center, command.zoom, { duration: 0.7 });
     }
   }, [command, map, points]);
 
@@ -406,6 +438,7 @@ export function OdkCoverageMap({
   const [colorMode, setColorMode] = useState<MapColorMode>('hub');
   const [basemap, setBasemap] = useState<MapBasemap>('light');
   const [showBoundaries, setShowBoundaries] = useState(true);
+  const [showLocalityBoundaries, setShowLocalityBoundaries] = useState(false);
   const [fillOpacityPct, setFillOpacityPct] = useState(26);
   const [borderWidth, setBorderWidth] = useState(1.6);
   const [borderDashed, setBorderDashed] = useState(false);
@@ -415,6 +448,17 @@ export function OdkCoverageMap({
   const [showAoLinks, setShowAoLinks] = useState(false);
   const [showSatLabels, setShowSatLabels] = useState(true);
   const [showCustomPins, setShowCustomPins] = useState(true);
+
+  // Saved Map Views / Bookmarks
+  const [savedViewDraftName, setSavedViewDraftName] = useState('');
+  const [savedViews, setSavedViews] = useState<SavedMapView[]>(() => {
+    try {
+      const raw = typeof window !== 'undefined' ? window.localStorage.getItem(SAVED_VIEWS_STORAGE_KEY) : null;
+      return raw ? (JSON.parse(raw) as SavedMapView[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Panels & Fullscreen
   const [fullscreen, setFullscreen] = useState(false);
@@ -459,11 +503,74 @@ export function OdkCoverageMap({
   });
 
   const [cameraCmd, setCameraCmd] = useState<{
-    type: 'sudan' | 'fit_pins' | 'state' | 'hub';
+    type: 'sudan' | 'fit_pins' | 'state' | 'hub' | 'view';
     stateId?: string;
     hubStateIds?: string[];
+    center?: [number, number];
+    zoom?: number;
     nonce: number;
   }>({ type: 'sudan', nonce: 0 });
+
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(SAVED_VIEWS_STORAGE_KEY, JSON.stringify(savedViews));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [savedViews]);
+
+  const handleSaveCurrentView = () => {
+    const name = savedViewDraftName.trim() || `View #${savedViews.length + 1}`;
+    const view: SavedMapView = {
+      id: `view_${Date.now()}`,
+      name,
+      basemap,
+      colorMode,
+      showBoundaries,
+      showLocalityBoundaries,
+      showPins,
+      showDensityRings,
+      showAoLinks,
+      fillOpacityPct,
+      borderWidth,
+      borderDashed,
+      labelStyle,
+      mapHubFocus,
+      center: [cursorInfo.lat, cursorInfo.lng],
+      zoom: cursorInfo.zoom,
+    };
+    setSavedViews(prev => [view, ...prev].slice(0, 12));
+    setSavedViewDraftName('');
+  };
+
+  const handleLoadSavedView = (v: SavedMapView) => {
+    setBasemap(v.basemap);
+    setColorMode(v.colorMode);
+    setShowBoundaries(v.showBoundaries);
+    setShowLocalityBoundaries(v.showLocalityBoundaries);
+    setShowPins(v.showPins);
+    setShowDensityRings(v.showDensityRings);
+    setShowAoLinks(v.showAoLinks);
+    setFillOpacityPct(v.fillOpacityPct);
+    setBorderWidth(v.borderWidth);
+    setBorderDashed(v.borderDashed);
+    setLabelStyle(v.labelStyle);
+    setMapHubFocus(v.mapHubFocus);
+    onSelectHub?.(v.mapHubFocus);
+    setCameraCmd(prev => ({ type: 'view', center: v.center, zoom: v.zoom, nonce: prev.nonce + 1 }));
+  };
+
+  const localityByNormName = useMemo(() => {
+    const map = new Map<string, LocalityGapRow>();
+    for (const st of states) {
+      for (const loc of st.localities) {
+        map.set(normalizeLocalityKey(loc.localityName), loc);
+      }
+    }
+    return map;
+  }, [states]);
 
   useEffect(() => {
     setMapHubFocus(activeHubFilter);
@@ -1464,6 +1571,55 @@ export function OdkCoverageMap({
                 );
               })}
 
+            {/* REAL Official Sudan Admin-2 Locality Boundaries (189 Localities — toggled manually or auto-shown at zoom >= 7) */}
+            {(showLocalityBoundaries || cursorInfo.zoom >= 7) && (
+              <GeoJSON
+                key={`adm2-localities-${showLocalityBoundaries}-${cursorInfo.zoom >= 8}-${filteredRecords.length}-${mapHubFocus}`}
+                data={sudanLocalityBoundaries as any}
+                style={(feature: any) => {
+                  const name = String(feature?.properties?.name ?? '');
+                  const loc = localityByNormName.get(normalizeLocalityKey(name));
+                  const statusColor = loc ? STATUS_COLORS[loc.status] : '#64748B';
+                  const hasStaff = (loc?.actualTotal ?? 0) > 0;
+                  return {
+                    color: hasStaff ? '#059669' : '#94A3B8',
+                    weight: hasStaff ? 1.8 : 0.85,
+                    opacity: 0.85,
+                    dashArray: hasStaff ? undefined : '2 3',
+                    fillColor: statusColor,
+                    fillOpacity: cursorInfo.zoom >= 9 ? 0.05 : hasStaff ? 0.24 : 0.06,
+                  };
+                }}
+                onEachFeature={(feature: any, layer: any) => {
+                  const name = String(feature?.properties?.name ?? 'Locality');
+                  const loc = localityByNormName.get(normalizeLocalityKey(name));
+                  layer.bindTooltip(
+                    `<div style="font-family:system-ui,sans-serif;font-size:11px;line-height:1.4;">
+                      <div style="font-weight:800;color:#0F2041;">${loc?.localityName ?? name}</div>
+                      ${
+                        loc
+                          ? `<div style="color:#64748B;font-size:10px;">${loc.stateName} · ${loc.hubName}</div>
+                             <div>Active Staff: <strong>${loc.actualTotal}</strong>${loc.targetTotal > 0 ? ` / ${loc.targetTotal}` : ''}</div>
+                             <div style="color:${STATUS_COLORS[loc.status]};font-weight:700;">${
+                               loc.status === 'covered' ? 'Covered' : loc.status === 'understaffed' ? `Understaffed (-${loc.shortfall})` : 'Critical Gap (0 Staff)'
+                             }</div>`
+                          : '<div style="color:#64748B;font-size:10px;">Admin-2 Locality Boundary</div>'
+                      }
+                    </div>`,
+                    { sticky: true, direction: 'top', opacity: 0.96 },
+                  );
+                  if (loc && onInspectLocality) {
+                    layer.on({
+                      click: () => {
+                        if (dropPinMode || measureMode) return;
+                        onInspectLocality(loc);
+                      },
+                    });
+                  }
+                }}
+              />
+            )}
+
             {/* Area Office Command Lines Layer (Hub HQ -> Assigned States) */}
             {showAoLinks &&
               visibleStates.map(st => {
@@ -1802,7 +1958,8 @@ export function OdkCoverageMap({
               <div className="space-y-2 border-t border-slate-100 pt-2.5">
                 <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Add / Remove Layers</p>
                 {[
-                  { label: 'Real State Boundaries', checked: showBoundaries, toggle: () => setShowBoundaries(v => !v) },
+                  { label: 'Real State Boundaries (18)', checked: showBoundaries, toggle: () => setShowBoundaries(v => !v) },
+                  { label: 'Locality Borders (189 · Auto Z7+)', checked: showLocalityBoundaries, toggle: () => setShowLocalityBoundaries(v => !v) },
                   { label: 'Personnel GPS Pins', checked: showPins, toggle: () => setShowPins(v => !v) },
                   { label: 'Coverage Pulse Rings', checked: showDensityRings, toggle: () => setShowDensityRings(v => !v) },
                   { label: 'AO Command Lines', checked: showAoLinks, toggle: () => setShowAoLinks(v => !v) },
@@ -1897,6 +2054,58 @@ export function OdkCoverageMap({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                {/* Saved Map Views / Bookmarks */}
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <p className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <Bookmark className="w-3 h-3 text-teal-600" />
+                    Saved Map Views
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={savedViewDraftName}
+                      onChange={e => setSavedViewDraftName(e.target.value)}
+                      onKeyDown={e => e.key === 'Enter' && handleSaveCurrentView()}
+                      placeholder="Name this view…"
+                      className="flex-1 h-7 px-2 rounded-md border border-slate-200 bg-white text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleSaveCurrentView}
+                      className="px-2.5 h-7 rounded-md bg-[#0F2041] hover:bg-[#1D3461] text-white text-[11px] font-semibold shrink-0"
+                    >
+                      Save
+                    </button>
+                  </div>
+                  {savedViews.length > 0 && (
+                    <div className="space-y-1 max-h-28 overflow-y-auto">
+                      {savedViews.map(v => (
+                        <div
+                          key={v.id}
+                          className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-md bg-slate-50 border border-slate-200/80"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => handleLoadSavedView(v)}
+                            className="text-[11px] font-semibold text-slate-800 hover:text-teal-700 truncate text-left flex-1"
+                            title={`Load "${v.name}" (${v.basemap}, Z${v.zoom})`}
+                          >
+                            {v.name}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSavedViews(prev => prev.filter(item => item.id !== v.id))}
+                            className="text-slate-400 hover:text-rose-600 shrink-0"
+                            title="Delete saved view"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="pt-1 border-t border-slate-100 space-y-1.5">

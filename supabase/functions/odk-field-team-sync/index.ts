@@ -180,11 +180,12 @@ serve(async (req: Request) => {
   });
 
   let body: {
-    action?: 'sync' | 'test' | 'list_attachments' | 'download_attachment';
+    action?: 'sync' | 'test' | 'list_attachments' | 'download_attachment' | 'set_review_state';
     configSlug?: string;
     triggerType?: 'manual' | 'scheduled' | 'test';
     instanceId?: string;
     filename?: string;
+    reviewState?: 'approved' | 'hasIssues' | 'rejected' | 'received';
   } = {};
   try {
     body = await req.json();
@@ -231,6 +232,42 @@ serve(async (req: Request) => {
   const fieldMapping = (config.field_mapping ?? {}) as FieldMapping;
 
   let token: string | null = null;
+
+  // Two-way ODK Central submission review action (authenticated managers only)
+  if (action === 'set_review_state') {
+    const instanceId = String(body.instanceId ?? '').trim();
+    const reviewState = body.reviewState;
+    if (!instanceId) return jsonResponse({ error: 'instanceId is required.' }, 400);
+    if (!reviewState || !['approved', 'hasIssues', 'rejected', 'received'].includes(reviewState)) {
+      return jsonResponse({ error: 'Valid reviewState (approved | hasIssues | rejected | received) is required.' }, 400);
+    }
+    try {
+      token = await createOdkSession(baseUrl, odkEmail, odkPassword);
+      const patchUrl = `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}/submissions/${encodeURIComponent(instanceId)}`;
+      const res = await fetch(patchUrl, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reviewState: reviewState === 'received' ? null : reviewState }),
+      });
+      if (!res.ok) {
+        const msg = await res.text().catch(() => '');
+        return jsonResponse({ error: `ODK Central rejected review update (${res.status}): ${msg.slice(0, 200)}` }, res.status);
+      }
+      await adminClient
+        .from('odk_field_team_submissions')
+        .update({ review_state: reviewState, synced_at: new Date().toISOString() })
+        .eq('config_id', config.id)
+        .eq('instance_id', instanceId);
+      return jsonResponse({ ok: true, instanceId, reviewState });
+    } catch (err) {
+      return jsonResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }, 500);
+    } finally {
+      if (token) await destroyOdkSession(baseUrl, token);
+    }
+  }
 
   // Lightweight attachment proxy actions (no sync_run row needed)
   if (action === 'list_attachments' || action === 'download_attachment') {

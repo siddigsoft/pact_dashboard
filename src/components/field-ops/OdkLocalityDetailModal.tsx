@@ -22,10 +22,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useToast } from '@/hooks/use-toast';
 import {
   extractSubmissionDocuments,
+  invokeOdkSyncFunction,
   type LocalityGapRow,
   type OdkSubmissionDocument,
   type ResolvedPersonnelRecord,
 } from './odkFieldTeamUtils';
+import { supabase } from '@/integrations/supabase/client';
 import type { OdkBiAnalytics } from './odkAnalyticsEngine';
 import { flattenOdkRecordForDisplay, formatOdkFieldName } from './odkFormFieldLabels';
 import {
@@ -536,21 +538,66 @@ export function OdkRecordInspectorModal({
   submissions,
   bi,
   configSlug,
+  canManage = false,
+  publicMode = false,
+  onReviewUpdated,
   onClose,
 }: {
   record: ResolvedPersonnelRecord;
   submissions: ResolvedPersonnelRecord[];
   bi: OdkBiAnalytics;
   configSlug: string;
+  canManage?: boolean;
+  publicMode?: boolean;
+  onReviewUpdated?: () => void;
   onClose: () => void;
 }) {
   const { toast } = useToast();
   const [quickPreview, setQuickPreview] = useState<QuickDocPreview | null>(null);
+  const [reviewSaving, setReviewSaving] = useState<string | null>(null);
+  const [localReviewState, setLocalReviewState] = useState<string | null>(record.review_state ?? null);
 
   const docs = useMemo(() => findLinkedSubmissionDocs(record, submissions), [record, submissions]);
   const photoDoc = useMemo(() => findProfilePhotoDoc(docs), [docs]);
   const readiness = bi.readiness.byRecordId.get(record.id);
   const sections = useMemo(() => flattenOdkRecordForDisplay(record.raw_data), [record.raw_data]);
+
+  const linkedSubmissionInstanceId = useMemo(() => {
+    if (record.source === 'submission') return record.external_id;
+    const recName = (record.full_name ?? '').trim().toLowerCase();
+    const recPhone = (record.phone ?? '').replace(/\D/g, '');
+    const match = submissions.find(s => {
+      if (recName && (s.full_name ?? '').trim().toLowerCase() === recName) return true;
+      if (recPhone && recPhone.length >= 7 && (s.phone ?? '').replace(/\D/g, '').endsWith(recPhone.slice(-7))) return true;
+      return false;
+    });
+    return match?.external_id ?? null;
+  }, [record, submissions]);
+
+  const handleSetReviewState = async (reviewState: 'approved' | 'hasIssues' | 'rejected') => {
+    if (!linkedSubmissionInstanceId || reviewSaving) return;
+    setReviewSaving(reviewState);
+    try {
+      const { errorMessage } = await invokeOdkSyncFunction(supabase as any, {
+        action: 'set_review_state',
+        configSlug,
+        instanceId: linkedSubmissionInstanceId,
+        reviewState,
+      });
+      if (errorMessage) {
+        toast({ title: 'Could not update ODK review state', description: errorMessage, variant: 'destructive' });
+        return;
+      }
+      setLocalReviewState(reviewState);
+      toast({
+        title: 'ODK Central review state updated',
+        description: `Submission marked as "${reviewState === 'approved' ? 'Approved' : reviewState === 'hasIssues' ? 'Has Issues' : 'Rejected'}" in ODK Central.`,
+      });
+      onReviewUpdated?.();
+    } finally {
+      setReviewSaving(null);
+    }
+  };
 
   const openQuickDoc = async (doc: OdkSubmissionDocument & { formatted: ReturnType<typeof formatOdkFieldName> }) => {
     const existing = getCachedOdkAttachment(doc.id);
@@ -615,6 +662,37 @@ export function OdkRecordInspectorModal({
                       {doc.formatted.shortTag}
                     </button>
                   ))}
+                </div>
+              )}
+              {!publicMode && canManage && linkedSubmissionInstanceId && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                    ODK Review:
+                  </span>
+                  {(
+                    [
+                      { id: 'approved', label: 'Approve', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-600 hover:text-white', activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                      { id: 'hasIssues', label: 'Has Issues', cls: 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-500 hover:text-white', activeCls: 'bg-amber-500 text-white border-amber-500' },
+                      { id: 'rejected', label: 'Reject', cls: 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-600 hover:text-white', activeCls: 'bg-rose-600 text-white border-rose-600' },
+                    ] as const
+                  ).map(btn => {
+                    const isActive = (localReviewState ?? '').toLowerCase() === btn.id.toLowerCase();
+                    const isSaving = reviewSaving === btn.id;
+                    return (
+                      <button
+                        key={btn.id}
+                        type="button"
+                        disabled={Boolean(reviewSaving)}
+                        onClick={() => void handleSetReviewState(btn.id)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors ${
+                          isActive ? btn.activeCls : btn.cls
+                        }`}
+                      >
+                        {isSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                        {btn.label}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </DialogHeader>
