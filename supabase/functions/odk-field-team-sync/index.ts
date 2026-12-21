@@ -1,0 +1,455 @@
+/**
+ * odk-field-team-sync
+ *
+ * Secure server-side bridge between ODK Central (OData API) and PACT Supabase.
+ * Supports:
+ *   - action: "test"  — authenticates to ODK Central, verifies project/form,
+ *                       auto-discovers form fields and linked Entity List(s).
+ *   - action: "sync"  — pulls both the Linked Entity List (deduplicated roster)
+ *                       and Form Submissions (live audit stream) via OData,
+ *                       normalizes fields, upserts into Supabase, and logs the run.
+ *
+ * Required Supabase Edge Function Secrets (never exposed to the browser):
+ *   ODK_CENTRAL_EMAIL     — Read-only ODK Central Web User email (Project Viewer)
+ *   ODK_CENTRAL_PASSWORD  — Read-only ODK Central Web User password
+ *   ODK_CRON_SECRET       — Optional shared secret for scheduled cron invocations
+ */
+import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
+};
+
+interface FieldMapping {
+  full_name?: string;
+  hub?: string;
+  state?: string;
+  locality?: string;
+  role?: string;
+  gender?: string;
+  phone?: string;
+  email?: string;
+  status?: string;
+}
+
+const FALLBACK_KEYS: Record<keyof FieldMapping, string[]> = {
+  full_name: ['full_name', 'fullname', 'name', 'staff_name', 'enumerator_name', 'personnel_name', 'label'],
+  hub: ['hub', 'hub_name', 'pact_hub', 'assigned_hub', 'office_hub', 'region_hub'],
+  state: ['state', 'state_name', 'admin1', 'province', 'assigned_state', 'work_state'],
+  locality: ['locality', 'locality_name', 'admin2', 'district', 'assigned_locality', 'work_locality'],
+  role: ['role', 'position', 'job_title', 'designation', 'team_role', 'staff_role', 'title'],
+  gender: ['gender', 'sex'],
+  phone: ['phone', 'phone_number', 'mobile', 'whatsapp', 'contact_number', 'tel'],
+  email: ['email', 'email_address', 'work_email'],
+  status: ['status', 'employment_status', 'active_status', 'availability', 'staff_status'],
+};
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+  });
+}
+
+function flattenRecord(obj: Record<string, unknown>, prefix = ''): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (k === '__system' || k.startsWith('@odata')) continue;
+    const key = prefix ? `${prefix}.${k}` : k;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      Object.assign(out, flattenRecord(v as Record<string, unknown>, key));
+    } else {
+      out[key] = v;
+    }
+  }
+  return out;
+}
+
+function pickField(
+  flat: Record<string, unknown>,
+  mappedKey: string | undefined,
+  fallbacks: string[],
+): string | null {
+  const entries = Object.entries(flat);
+  if (mappedKey) {
+    const exact = flat[mappedKey];
+    if (exact != null && String(exact).trim() !== '') return String(exact).trim();
+    const lowerMapped = mappedKey.toLowerCase();
+    for (const [k, v] of entries) {
+      if ((k.toLowerCase() === lowerMapped || k.toLowerCase().endsWith(`.${lowerMapped}`)) && v != null && String(v).trim() !== '') {
+        return String(v).trim();
+      }
+    }
+  }
+  for (const candidate of fallbacks) {
+    for (const [k, v] of entries) {
+      const leaf = k.split('.').pop()?.toLowerCase() ?? k.toLowerCase();
+      if ((leaf === candidate || leaf.includes(candidate)) && v != null && String(v).trim() !== '') {
+        return String(v).trim();
+      }
+    }
+  }
+  return null;
+}
+
+async function createOdkSession(baseUrl: string, email: string, password: string): Promise<string> {
+  const res = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/sessions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!res.ok) {
+    const msg = await res.text().catch(() => '');
+    throw new Error(`ODK Central login failed (${res.status}): ${msg.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  if (!data?.token) throw new Error('ODK Central returned no session token.');
+  return data.token;
+}
+
+async function destroyOdkSession(baseUrl: string, token: string): Promise<void> {
+  try {
+    await fetch(`${baseUrl.replace(/\/$/, '')}/v1/sessions/${encodeURIComponent(token)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // Best-effort cleanup
+  }
+}
+
+async function odkGetJson<T>(url: string, token: string): Promise<T> {
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+    },
+  });
+  if (!res.ok) {
+    const msg = await res.text().catch(() => '');
+    throw new Error(`ODK request failed (${res.status}) for ${url}: ${msg.slice(0, 200)}`);
+  }
+  return (await res.json()) as T;
+}
+
+async function discoverEntityListName(baseUrl: string, projectId: number, formId: string, token: string): Promise<string | null> {
+  const cleanBase = baseUrl.replace(/\/$/, '');
+  try {
+    const datasets = await odkGetJson<Array<{ name: string; sourceForms?: Array<{ xmlFormId?: string }> }>>(
+      `${cleanBase}/v1/projects/${projectId}/datasets`,
+      token,
+    );
+    if (Array.isArray(datasets) && datasets.length > 0) {
+      const linked = datasets.find(d => d.sourceForms?.some(f => f.xmlFormId === formId));
+      return linked?.name ?? (datasets.length === 1 ? datasets[0].name : null);
+    }
+  } catch {
+    // Project may not expose datasets or may have none
+  }
+  return null;
+}
+
+async function fetchAllOdataPages(initialUrl: string, token: string, maxPages = 40): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  let nextUrl: string | null = initialUrl;
+  for (let page = 0; page < maxPages && nextUrl; page++) {
+    const payload = await odkGetJson<{ value?: Record<string, unknown>[]; '@odata.nextLink'?: string }>(nextUrl, token);
+    if (Array.isArray(payload.value)) rows.push(...payload.value);
+    nextUrl = payload['@odata.nextLink'] ?? null;
+  }
+  return rows;
+}
+
+serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+  const odkEmail = Deno.env.get('ODK_CENTRAL_EMAIL') ?? '';
+  const odkPassword = Deno.env.get('ODK_CENTRAL_PASSWORD') ?? '';
+  const cronSecret = Deno.env.get('ODK_CRON_SECRET') ?? '';
+
+  if (!supabaseUrl || !serviceKey) {
+    return jsonResponse({ error: 'Supabase environment is not configured.' }, 500);
+  }
+
+  const adminClient = createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  let body: { action?: 'sync' | 'test'; configSlug?: string; triggerType?: 'manual' | 'scheduled' | 'test' } = {};
+  try {
+    body = await req.json();
+  } catch {
+    body = {};
+  }
+
+  const action = body.action ?? 'sync';
+  const configSlug = body.configSlug ?? 'field_team_2027';
+  const isCron = Boolean(cronSecret && req.headers.get('x-cron-secret') === cronSecret);
+
+  let callerUserId: string | null = null;
+  if (!isCron) {
+    const authHeader = req.headers.get('Authorization') ?? '';
+    const jwt = authHeader.replace(/^Bearer\s+/i, '');
+    if (!jwt) return jsonResponse({ error: 'Authentication required.' }, 401);
+    const { data: userData, error: userErr } = await adminClient.auth.getUser(jwt);
+    if (userErr || !userData?.user) return jsonResponse({ error: 'Invalid user session.' }, 401);
+    callerUserId = userData.user.id;
+  }
+
+  const { data: config, error: cfgErr } = await adminClient
+    .from('odk_sync_configs')
+    .select('*')
+    .eq('slug', configSlug)
+    .single();
+
+  if (cfgErr || !config) {
+    return jsonResponse({ error: `ODK sync configuration "${configSlug}" not found. Run the SQL migration first.` }, 404);
+  }
+
+  if (!odkEmail || !odkPassword) {
+    return jsonResponse({
+      error: 'ODK Central credentials are not configured yet. Add ODK_CENTRAL_EMAIL and ODK_CENTRAL_PASSWORD to your Supabase Edge Function Secrets.',
+      missingSecrets: ['ODK_CENTRAL_EMAIL', 'ODK_CENTRAL_PASSWORD'],
+    }, 400);
+  }
+
+  const startedAt = Date.now();
+  const baseUrl = String(config.base_url).replace(/\/$/, '');
+  const projectId = Number(config.project_id);
+  const formId = String(config.form_id);
+  const fieldMapping = (config.field_mapping ?? {}) as FieldMapping;
+
+  let token: string | null = null;
+  const { data: runRow } = await adminClient
+    .from('odk_sync_runs')
+    .insert({
+      config_id: config.id,
+      trigger_type: isCron ? 'scheduled' : action === 'test' ? 'test' : (body.triggerType ?? 'manual'),
+      triggered_by: callerUserId,
+      status: 'running',
+    })
+    .select('id')
+    .single();
+
+  try {
+    token = await createOdkSession(baseUrl, odkEmail, odkPassword);
+
+    // Discover form fields & linked entity list
+    const fieldsRaw = await odkGetJson<Array<{ path: string; name: string; type: string }>>(
+      `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}/fields?odata=true`,
+      token,
+    ).catch(() => []);
+    const discoveredFields = fieldsRaw
+      .filter(f => f.type !== 'structure' && f.type !== 'repeat')
+      .map(f => f.path.replace(/^\//, '').replaceAll('/', '.'));
+
+    let entityListName: string | null = config.entity_list_name || null;
+    if (!entityListName) {
+      entityListName = await discoverEntityListName(baseUrl, projectId, formId, token);
+    }
+
+    if (action === 'test') {
+      await adminClient
+        .from('odk_sync_configs')
+        .update({
+          entity_list_name: entityListName,
+          discovered_fields: discoveredFields,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', config.id);
+
+      if (runRow?.id) {
+        await adminClient
+          .from('odk_sync_runs')
+          .update({
+            status: 'success',
+            duration_ms: Date.now() - startedAt,
+            finished_at: new Date().toISOString(),
+          })
+          .eq('id', runRow.id);
+      }
+
+      return jsonResponse({
+        ok: true,
+        connected: true,
+        entityListName,
+        discoveredFields,
+        message: `Connected to ${baseUrl} (Project ${projectId}, Form ${formId})${entityListName ? ` · Linked Entity List: ${entityListName}` : ''}`,
+      });
+    }
+
+    let entitiesSynced = 0;
+    let submissionsSynced = 0;
+    const warnings: string[] = [];
+
+    // 1. Sync Linked Entity List (deduplicated personnel roster)
+    if (config.sync_entities && entityListName) {
+      try {
+        const entitiesUrl = `${baseUrl}/v1/projects/${projectId}/datasets/${encodeURIComponent(entityListName)}.svc/Entities?$top=500`;
+        const rawEntities = await fetchAllOdataPages(entitiesUrl, token);
+        const nowIso = new Date().toISOString();
+        const mappedEntities = rawEntities
+          .map(row => {
+            const sys = (row.__system ?? {}) as Record<string, unknown>;
+            const flat = flattenRecord(row);
+            const entityUuid = String(row.__id ?? sys.uuid ?? '');
+            if (!entityUuid) return null;
+            return {
+              config_id: config.id,
+              entity_uuid: entityUuid,
+              label: row.label != null ? String(row.label) : null,
+              full_name: pickField(flat, fieldMapping.full_name, FALLBACK_KEYS.full_name) ?? (row.label != null ? String(row.label) : null),
+              hub_raw: pickField(flat, fieldMapping.hub, FALLBACK_KEYS.hub),
+              state_raw: pickField(flat, fieldMapping.state, FALLBACK_KEYS.state),
+              locality_raw: pickField(flat, fieldMapping.locality, FALLBACK_KEYS.locality),
+              role: pickField(flat, fieldMapping.role, FALLBACK_KEYS.role),
+              gender: pickField(flat, fieldMapping.gender, FALLBACK_KEYS.gender),
+              phone: pickField(flat, fieldMapping.phone, FALLBACK_KEYS.phone),
+              email: pickField(flat, fieldMapping.email, FALLBACK_KEYS.email),
+              employment_status: pickField(flat, fieldMapping.status, FALLBACK_KEYS.status) ?? 'Active',
+              odk_created_at: sys.createdAt ? String(sys.createdAt) : null,
+              odk_updated_at: sys.updatedAt ? String(sys.updatedAt) : (sys.createdAt ? String(sys.createdAt) : null),
+              raw_data: row,
+              synced_at: nowIso,
+            };
+          })
+          .filter(Boolean);
+
+        for (let i = 0; i < mappedEntities.length; i += 200) {
+          const batch = mappedEntities.slice(i, i + 200);
+          const { error: upErr } = await adminClient
+            .from('odk_field_team_entities')
+            .upsert(batch, { onConflict: 'config_id,entity_uuid' });
+          if (upErr) throw upErr;
+        }
+        entitiesSynced = mappedEntities.length;
+      } catch (e) {
+        warnings.push(`Entity List sync warning: ${(e as Error).message}`);
+      }
+    }
+
+    // 2. Sync Form Submissions (live submission stream)
+    if (config.sync_submissions) {
+      try {
+        const subUrl = `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}.svc/Submissions?$top=500`;
+        const rawSubs = await fetchAllOdataPages(subUrl, token);
+        const nowIso = new Date().toISOString();
+        const mappedSubs = rawSubs
+          .map(row => {
+            const sys = (row.__system ?? {}) as Record<string, unknown>;
+            const flat = flattenRecord(row);
+            const instanceId = String(row.__id ?? '');
+            if (!instanceId) return null;
+            return {
+              config_id: config.id,
+              instance_id: instanceId,
+              submitter_name: sys.submitterName != null ? String(sys.submitterName) : null,
+              review_state: sys.reviewState != null ? String(sys.reviewState) : 'received',
+              full_name: pickField(flat, fieldMapping.full_name, FALLBACK_KEYS.full_name),
+              hub_raw: pickField(flat, fieldMapping.hub, FALLBACK_KEYS.hub),
+              state_raw: pickField(flat, fieldMapping.state, FALLBACK_KEYS.state),
+              locality_raw: pickField(flat, fieldMapping.locality, FALLBACK_KEYS.locality),
+              role: pickField(flat, fieldMapping.role, FALLBACK_KEYS.role),
+              gender: pickField(flat, fieldMapping.gender, FALLBACK_KEYS.gender),
+              phone: pickField(flat, fieldMapping.phone, FALLBACK_KEYS.phone),
+              email: pickField(flat, fieldMapping.email, FALLBACK_KEYS.email),
+              employment_status: pickField(flat, fieldMapping.status, FALLBACK_KEYS.status) ?? 'Active',
+              submitted_at: sys.submissionDate ? String(sys.submissionDate) : null,
+              odk_updated_at: sys.updatedAt ? String(sys.updatedAt) : (sys.submissionDate ? String(sys.submissionDate) : null),
+              raw_data: row,
+              synced_at: nowIso,
+            };
+          })
+          .filter(Boolean);
+
+        for (let i = 0; i < mappedSubs.length; i += 200) {
+          const batch = mappedSubs.slice(i, i + 200);
+          const { error: upErr } = await adminClient
+            .from('odk_field_team_submissions')
+            .upsert(batch, { onConflict: 'config_id,instance_id' });
+          if (upErr) throw upErr;
+        }
+        submissionsSynced = mappedSubs.length;
+      } catch (e) {
+        warnings.push(`Submissions sync warning: ${(e as Error).message}`);
+      }
+    }
+
+    const durationMs = Date.now() - startedAt;
+    const finalStatus = warnings.length > 0 ? 'partial' : 'success';
+    const summaryMsg = warnings.length > 0
+      ? warnings.join(' | ')
+      : `Synced ${entitiesSynced} roster entities and ${submissionsSynced} submissions in ${(durationMs / 1000).toFixed(1)}s`;
+
+    await adminClient
+      .from('odk_sync_configs')
+      .update({
+        entity_list_name: entityListName,
+        discovered_fields: discoveredFields.length > 0 ? discoveredFields : config.discovered_fields,
+        last_sync_at: new Date().toISOString(),
+        last_sync_status: finalStatus,
+        last_sync_message: summaryMsg,
+        last_entity_count: entitiesSynced,
+        last_submission_count: submissionsSynced,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', config.id);
+
+    if (runRow?.id) {
+      await adminClient
+        .from('odk_sync_runs')
+        .update({
+          status: finalStatus,
+          entities_synced: entitiesSynced,
+          submissions_synced: submissionsSynced,
+          duration_ms: durationMs,
+          error_message: warnings.length > 0 ? warnings.join(' | ') : null,
+          finished_at: new Date().toISOString(),
+        })
+        .eq('id', runRow.id);
+    }
+
+    return jsonResponse({
+      ok: true,
+      status: finalStatus,
+      entitiesSynced,
+      submissionsSynced,
+      entityListName,
+      discoveredFields,
+      durationMs,
+      message: summaryMsg,
+    });
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const durationMs = Date.now() - startedAt;
+    await adminClient
+      .from('odk_sync_configs')
+      .update({
+        last_sync_at: new Date().toISOString(),
+        last_sync_status: 'error',
+        last_sync_message: errMsg.slice(0, 500),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', config.id);
+
+    if (runRow?.id) {
+      await adminClient
+        .from('odk_sync_runs')
+        .update({
+          status: 'error',
+          duration_ms: durationMs,
+          error_message: errMsg.slice(0, 500),
+          finished_at: new Date().toISOString(),
+        })
+        .eq('id', runRow.id);
+    }
+
+    return jsonResponse({ ok: false, error: errMsg }, 500);
+  } finally {
+    if (token) await destroyOdkSession(baseUrl, token);
+  }
+});
