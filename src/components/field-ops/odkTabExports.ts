@@ -153,6 +153,28 @@ export async function exportAnalyticsTabExcel(bi: OdkBiAnalytics, analysis: Cove
   wsSkills.addRow({ category: 'Submission Type', name: 'New Submissions', count: bi.submissionTypes.newCount });
   wsSkills.addRow({ category: 'Submission Type', name: 'Updates', count: bi.submissionTypes.updateCount });
 
+  // Sheet 5: PFT_2025_12_09 Form Insights (Surge, Banking, Reachability & Risk)
+  const wsInsights = wb.addWorksheet('Form Insights');
+  wsInsights.columns = [
+    { header: 'Module', key: 'module', width: 26 },
+    { header: 'Metric', key: 'metric', width: 34 },
+    { header: 'Value', key: 'value', width: 20 },
+  ];
+  styleHeaderRow(wsInsights.getRow(1));
+  wsInsights.addRow({ module: 'Surge & Access', metric: 'Multi-Locality Personnel', value: bi.formInsights.surgeAndAccess.multiLocalityPersonnel });
+  wsInsights.addRow({ module: 'Surge & Access', metric: 'Cross-State Personnel', value: bi.formInsights.surgeAndAccess.crossStatePersonnel });
+  wsInsights.addRow({ module: 'Surge & Access', metric: 'Distinct Surge Localities Reachable', value: bi.formInsights.surgeAndAccess.surgeLocalitiesCount });
+  wsInsights.addRow({ module: 'Finance & Contracts', metric: 'WFP ID Recorded', value: `${bi.formInsights.financeAndContracts.wfpIdCount} (${bi.formInsights.financeAndContracts.wfpIdPct}%)` });
+  wsInsights.addRow({ module: 'Finance & Contracts', metric: 'Active Signed Contract', value: `${bi.formInsights.financeAndContracts.activeContractCount} (${bi.formInsights.financeAndContracts.activeContractPct}%)` });
+  wsInsights.addRow({ module: 'Finance & Contracts', metric: 'Proxy Bank Accounts Flagged', value: bi.formInsights.financeAndContracts.proxyAccounts.length });
+  wsInsights.addRow({ module: 'Compliance & Risk', metric: 'Conflict of Interest (COI) Disclosed', value: bi.formInsights.riskAndDeclarations.coiFlagged.length });
+  wsInsights.addRow({ module: 'Compliance & Risk', metric: 'Vetting History Disclosed', value: bi.formInsights.riskAndDeclarations.vettingFlagged.length });
+  wsInsights.addRow({ module: 'Reachability & Audit', metric: 'WhatsApp Reachable', value: `${bi.formInsights.reachabilityAndAudit.whatsappCount} (${bi.formInsights.reachabilityAndAudit.whatsappPct}%)` });
+  wsInsights.addRow({ module: 'Reachability & Audit', metric: 'Emergency Contact Recorded', value: `${bi.formInsights.reachabilityAndAudit.emergencyContactCount} (${bi.formInsights.reachabilityAndAudit.emergencyContactPct}%)` });
+  wsInsights.addRow({ module: 'Reachability & Audit', metric: 'Avg Form Completion (min)', value: bi.formInsights.reachabilityAndAudit.avgCompletionMinutes ?? '—' });
+  wsInsights.addRow({ module: 'Reachability & Audit', metric: 'Rushed Submissions (<2 min)', value: bi.formInsights.reachabilityAndAudit.speederRecords.length });
+  wsInsights.addRow({ module: 'Reachability & Audit', metric: 'Shared Device Groups', value: bi.formInsights.reachabilityAndAudit.sharedDeviceGroups.length });
+
   await downloadWorkbook(wb, `PACT_ODK_Deep_Analytics_${todayTag()}.xlsx`);
 }
 

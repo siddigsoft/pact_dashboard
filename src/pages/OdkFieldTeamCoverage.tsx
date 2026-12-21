@@ -998,9 +998,11 @@ function OdkDashboardInner({
                 customHubs={effectiveHubs}
                 activeHubFilter={hubFilter}
                 selectedStateId={activeMapState?.stateId ?? null}
+                readinessByRecordId={bi.readiness.byRecordId}
                 onSelectState={stId => { setSelectedMapStateId(stId); }}
                 onSelectHub={h => { setHubFilter(h); setStateFilter('__all__'); }}
                 onInspectRecord={setSelectedRecord}
+                onInspectLocality={setSelectedLocality}
               />
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col max-h-[600px] shadow-sm">

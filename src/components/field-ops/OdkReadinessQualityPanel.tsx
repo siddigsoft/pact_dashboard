@@ -86,7 +86,50 @@ export function OdkReadinessQualityPanel({ bi, onInspectRecord }: OdkReadinessQu
               <span className="text-slate-500">Fully Cleared Personnel</span>
               <span className="font-bold text-emerald-700">{bi.readiness.readyCount}</span>
             </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">COI / Vetting Flags</span>
+              <span className={`font-bold ${bi.formInsights.riskAndDeclarations.coiFlagged.length + bi.formInsights.riskAndDeclarations.vettingFlagged.length > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                {bi.formInsights.riskAndDeclarations.coiFlagged.length + bi.formInsights.riskAndDeclarations.vettingFlagged.length}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Proxy Bank Accounts</span>
+              <span className={`font-bold ${bi.formInsights.financeAndContracts.proxyAccounts.length > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                {bi.formInsights.financeAndContracts.proxyAccounts.length}
+              </span>
+            </div>
           </div>
+        </div>
+      </div>
+
+      {/* 7-Declaration Compliance Breakdown (Section N) */}
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Section N — 7-Declaration Compliance Matrix
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Individual sign-off rates across PSEA, Data Protection, Integrity, Security, Accuracy, Verification, and Client Sharing.
+            </p>
+          </div>
+          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+            COI: {bi.formInsights.riskAndDeclarations.coiFlagged.length} · Vetting: {bi.formInsights.riskAndDeclarations.vettingFlagged.length}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {bi.formInsights.riskAndDeclarations.declarations.map(d => (
+            <div key={d.id} className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-slate-700 truncate">{d.label}</span>
+                <span className="font-bold text-emerald-700 shrink-0">{d.pct}%</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                <div className="h-full rounded-full bg-emerald-600" style={{ width: `${Math.min(100, d.pct)}%` }} />
+              </div>
+              <p className="text-[10px] text-slate-500">{d.count} confirmed</p>
+            </div>
+          ))}
         </div>
       </div>
 

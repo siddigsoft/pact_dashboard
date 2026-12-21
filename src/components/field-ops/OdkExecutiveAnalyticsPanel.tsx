@@ -14,7 +14,20 @@ import {
   PieChart,
   Pie,
 } from 'recharts';
-import { Award, Languages, TrendingUp, AlertCircle, Building2, CheckCircle2 } from 'lucide-react';
+import {
+  Award,
+  Languages,
+  TrendingUp,
+  AlertCircle,
+  Building2,
+  CheckCircle2,
+  Compass,
+  Landmark,
+  Briefcase,
+  Smartphone,
+  Clock,
+  ShieldAlert,
+} from 'lucide-react';
 import type { AoLeaderboardRow, OdkBiAnalytics } from './odkAnalyticsEngine';
 import type { CoverageGapAnalysis } from './odkFieldTeamUtils';
 
@@ -325,6 +338,185 @@ export function OdkExecutiveAnalyticsPanel({
             ) : (
               <div className="h-full flex items-center justify-center text-xs text-slate-400">No records yet</div>
             )}
+          </div>
+        </div>
+      </div>
+
+      {/* Surge Mobility, Access Barriers & Contract Readiness (Sections A, B & M) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <Compass className="w-3.5 h-3.5 text-teal-600" />
+            Surge Mobility &amp; Access Barriers
+          </h3>
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-lg bg-teal-50 border border-teal-200/70 p-2">
+              <p className="text-[10px] font-semibold text-teal-800">Multi-Locality</p>
+              <p className="text-lg font-bold text-teal-900">{bi.formInsights.surgeAndAccess.multiLocalityPersonnel}</p>
+            </div>
+            <div className="rounded-lg bg-indigo-50 border border-indigo-200/70 p-2">
+              <p className="text-[10px] font-semibold text-indigo-800">Cross-State</p>
+              <p className="text-lg font-bold text-indigo-900">{bi.formInsights.surgeAndAccess.crossStatePersonnel}</p>
+            </div>
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-2">
+              <p className="text-[10px] font-semibold text-slate-600">Surge Locs</p>
+              <p className="text-lg font-bold text-slate-900">{bi.formInsights.surgeAndAccess.surgeLocalitiesCount}</p>
+            </div>
+          </div>
+          <div className="space-y-1.5 pt-1">
+            <p className="text-[11px] font-semibold text-slate-500">Reported Road &amp; Field Barriers</p>
+            {[...bi.formInsights.surgeAndAccess.roadConditions, ...bi.formInsights.surgeAndAccess.accessBarriers].length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {bi.formInsights.surgeAndAccess.roadConditions.slice(0, 4).map(r => (
+                  <span key={`road-${r.name}`} className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                    Road: {r.name} ({r.count})
+                  </span>
+                ))}
+                {bi.formInsights.surgeAndAccess.accessBarriers.slice(0, 5).map(b => (
+                  <span key={`bar-${b.name}`} className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200/60">
+                    {b.name} ({b.count})
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400">No access barriers reported yet.</p>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <Briefcase className="w-3.5 h-3.5 text-indigo-600" />
+            Contracts &amp; WFP Registration
+          </h3>
+          <div className="grid grid-cols-2 gap-2 text-center">
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-2.5">
+              <p className="text-[10px] font-semibold uppercase text-slate-500">WFP ID Recorded</p>
+              <p className="text-lg font-bold text-slate-900">
+                {bi.formInsights.financeAndContracts.wfpIdPct}%
+                <span className="text-xs font-normal text-slate-400 ml-1">({bi.formInsights.financeAndContracts.wfpIdCount})</span>
+              </p>
+            </div>
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200/70 p-2.5">
+              <p className="text-[10px] font-semibold uppercase text-emerald-700">Active Contract</p>
+              <p className="text-lg font-bold text-emerald-800">
+                {bi.formInsights.financeAndContracts.activeContractPct}%
+                <span className="text-xs font-normal text-emerald-600 ml-1">({bi.formInsights.financeAndContracts.activeContractCount})</span>
+              </p>
+            </div>
+          </div>
+          {bi.formInsights.financeAndContracts.contractTypes.length > 0 ? (
+            <div className="space-y-1.5 pt-1">
+              {bi.formInsights.financeAndContracts.contractTypes.slice(0, 5).map(ct => (
+                <div key={ct.name} className="flex items-center justify-between text-xs">
+                  <span className="text-slate-600 truncate">{ct.name}</span>
+                  <span className="font-bold text-slate-900">{ct.count}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-400">No contract types recorded yet.</p>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Landmark className="w-3.5 h-3.5 text-emerald-600" />
+              Banking &amp; Proxy Audit
+            </h3>
+            <span
+              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                bi.formInsights.financeAndContracts.proxyAccounts.length > 0
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              }`}
+            >
+              {bi.formInsights.financeAndContracts.proxyAccounts.length} Proxy Accts
+            </span>
+          </div>
+          {bi.formInsights.financeAndContracts.banks.length > 0 || bi.formInsights.financeAndContracts.mobileMoneyProviders.length > 0 ? (
+            <div className="space-y-2">
+              {bi.formInsights.financeAndContracts.banks.slice(0, 5).map(b => (
+                <div key={`bank-${b.name}`} className="flex items-center justify-between text-xs">
+                  <span className="text-slate-700 font-medium truncate">{b.name}</span>
+                  <span className="font-bold text-slate-900">{b.count}</span>
+                </div>
+              ))}
+              {bi.formInsights.financeAndContracts.mobileMoneyProviders.slice(0, 3).map(mm => (
+                <div key={`mm-${mm.name}`} className="flex items-center justify-between text-xs">
+                  <span className="text-indigo-700 font-medium truncate">Mobile Money: {mm.name}</span>
+                  <span className="font-bold text-indigo-900">{mm.count}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-400 py-4 text-center">No bank or mobile money providers recorded yet.</p>
+          )}
+        </div>
+      </div>
+
+      {/* Reachability, Form Speed & Shared Device Audit (Section D + Metadata) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <Smartphone className="w-3.5 h-3.5 text-teal-600" />
+            Field Reachability &amp; Emergency Contacts (Section D)
+          </h3>
+          <div className="space-y-2.5">
+            {[
+              { label: 'WhatsApp Reachable', count: bi.formInsights.reachabilityAndAudit.whatsappCount, pct: bi.formInsights.reachabilityAndAudit.whatsappPct, color: '#059669' },
+              { label: 'Emergency Next-of-Kin Recorded', count: bi.formInsights.reachabilityAndAudit.emergencyContactCount, pct: bi.formInsights.reachabilityAndAudit.emergencyContactPct, color: '#0f766e' },
+              { label: 'Email Address Available', count: bi.formInsights.reachabilityAndAudit.emailCount, pct: bi.formInsights.reachabilityAndAudit.emailPct, color: '#2563eb' },
+            ].map(item => (
+              <div key={item.label} className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-slate-700">{item.label}</span>
+                  <span className="font-bold text-slate-900">
+                    {item.count} <span className="text-slate-400 font-normal">({item.pct}%)</span>
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                  <div className="h-full rounded-full" style={{ width: `${Math.min(100, item.pct)}%`, backgroundColor: item.color }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-amber-600" />
+            Submission Speed &amp; Device Integrity Audit
+          </h3>
+          <div className="grid grid-cols-3 gap-2.5 text-center">
+            <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
+              <p className="text-[10px] font-semibold uppercase text-slate-500">Avg Duration</p>
+              <p className="text-lg font-bold text-slate-900 mt-0.5">
+                {bi.formInsights.reachabilityAndAudit.avgCompletionMinutes !== null
+                  ? `${bi.formInsights.reachabilityAndAudit.avgCompletionMinutes}m`
+                  : '—'}
+              </p>
+            </div>
+            <div className="rounded-lg bg-amber-50 border border-amber-200/70 p-3">
+              <p className="text-[10px] font-semibold uppercase text-amber-800">Rushed (&lt;2m)</p>
+              <p className="text-lg font-bold text-amber-900 mt-0.5">
+                {bi.formInsights.reachabilityAndAudit.speederRecords.length}
+              </p>
+            </div>
+            <div className="rounded-lg bg-indigo-50 border border-indigo-200/70 p-3">
+              <p className="text-[10px] font-semibold uppercase text-indigo-800">Shared Devices</p>
+              <p className="text-lg font-bold text-indigo-900 mt-0.5">
+                {bi.formInsights.reachabilityAndAudit.sharedDeviceGroups.length}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 text-[11px] text-slate-500 pt-1">
+            <ShieldAlert className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span>
+              COI Disclosures: <strong>{bi.formInsights.riskAndDeclarations.coiFlagged.length}</strong> · Vetting Flags:{' '}
+              <strong>{bi.formInsights.riskAndDeclarations.vettingFlagged.length}</strong> (inspect in Readiness &amp; Quality)
+            </span>
           </div>
         </div>
       </div>

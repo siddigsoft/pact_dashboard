@@ -274,7 +274,7 @@ export function OdkLocalityDetailModal({
   return (
     <>
       <Dialog open onOpenChange={onClose}>
-        <DialogContent className="max-w-3xl max-h-[86vh] flex flex-col p-0 overflow-hidden">
+        <DialogContent className="z-[300] max-w-3xl max-h-[86vh] flex flex-col p-0 overflow-hidden">
           {/* Branded Header */}
           <div className="px-5 py-4 bg-gradient-to-r from-[#0F2041] to-[#0f5e59] text-white">
             <div className="flex flex-wrap items-start justify-between gap-3 pr-6">
@@ -574,7 +574,7 @@ export function OdkRecordInspectorModal({
   return (
     <>
       <Dialog open onOpenChange={onClose}>
-        <DialogContent className="max-w-2xl max-h-[86vh] overflow-y-auto space-y-4">
+        <DialogContent className="z-[300] max-w-2xl max-h-[86vh] overflow-y-auto space-y-4">
           <div className="flex items-start gap-3.5 pr-6">
             <PersonAvatar
               name={record.full_name}

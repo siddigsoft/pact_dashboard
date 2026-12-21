@@ -48,6 +48,42 @@ export interface BurnUpPoint {
   target: number;
 }
 
+export interface OdkFormInsights {
+  surgeAndAccess: {
+    multiLocalityPersonnel: number;
+    crossStatePersonnel: number;
+    surgeLocalitiesCount: number;
+    roadConditions: Array<{ name: string; count: number }>;
+    accessBarriers: Array<{ name: string; count: number }>;
+  };
+  financeAndContracts: {
+    contractTypes: Array<{ name: string; count: number }>;
+    wfpIdCount: number;
+    wfpIdPct: number;
+    activeContractCount: number;
+    activeContractPct: number;
+    banks: Array<{ name: string; count: number }>;
+    mobileMoneyProviders: Array<{ name: string; count: number }>;
+    proxyAccounts: ResolvedPersonnelRecord[];
+  };
+  riskAndDeclarations: {
+    coiFlagged: ResolvedPersonnelRecord[];
+    vettingFlagged: ResolvedPersonnelRecord[];
+    declarations: Array<{ id: string; label: string; count: number; pct: number }>;
+  };
+  reachabilityAndAudit: {
+    whatsappCount: number;
+    whatsappPct: number;
+    emailCount: number;
+    emailPct: number;
+    emergencyContactCount: number;
+    emergencyContactPct: number;
+    avgCompletionMinutes: number | null;
+    speederRecords: ResolvedPersonnelRecord[];
+    sharedDeviceGroups: Array<{ deviceId: string; count: number; records: ResolvedPersonnelRecord[] }>;
+  };
+}
+
 export interface OdkBiAnalytics {
   velocity: {
     submittedToday: number;
@@ -85,6 +121,7 @@ export interface OdkBiAnalytics {
     totalFlags: number;
     issues: DataQualityIssue[];
   };
+  formInsights: OdkFormInsights;
 }
 
 function flattenRaw(raw: Record<string, unknown> | undefined): Record<string, unknown> {
@@ -312,6 +349,193 @@ export function computeBiAnalytics(
   const d30Ms = nowMs - 30 * 86_400_000;
 
   const stream = submissions.length > 0 ? submissions : records;
+  const streamTotal = stream.length;
+  const streamPct = (n: number) => (streamTotal > 0 ? Math.round((n / streamTotal) * 100) : 0);
+
+  // 2b. Deep PFT_2025_12_09 Form Insights (Sections A, B, D, L, M, N + Metadata)
+  const cleanLabel = (raw: string) =>
+    raw
+      .replace(/[_-]+/g, ' ')
+      .trim()
+      .replace(/\b\w/g, ch => ch.toUpperCase());
+
+  const incMap = (map: Map<string, number>, raw: string | null) => {
+    if (!raw) return;
+    const t = raw.trim();
+    if (!t || ['none', 'no', 'n/a', 'na', 'null', 'other_none'].includes(t.toLowerCase())) return;
+    const label = cleanLabel(t);
+    map.set(label, (map.get(label) ?? 0) + 1);
+  };
+
+  const toSortedList = (map: Map<string, number>) =>
+    [...map.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+
+  let multiLocalityPersonnel = 0;
+  let crossStatePersonnel = 0;
+  const surgeLocalitiesSet = new Set<string>();
+  const roadCounts = new Map<string, number>();
+  const barrierCounts = new Map<string, number>();
+
+  const contractCounts = new Map<string, number>();
+  let wfpIdCount = 0;
+  let activeContractCount = 0;
+  const bankCounts = new Map<string, number>();
+  const mobileMoneyCounts = new Map<string, number>();
+  const proxyAccounts: ResolvedPersonnelRecord[] = [];
+
+  const coiFlagged: ResolvedPersonnelRecord[] = [];
+  const vettingFlagged: ResolvedPersonnelRecord[] = [];
+  const declSpecs = [
+    { id: 'psea', label: 'PSEA Policy', keys: ['N03_decl_psea', 'N03'] },
+    { id: 'data_protection', label: 'Data Protection & Privacy', keys: ['N04_decl_data_protection', 'N04'] },
+    { id: 'integrity', label: 'Integrity & Anti-Fraud', keys: ['N05_decl_integrity', 'N05'] },
+    { id: 'security', label: 'Security & Conduct', keys: ['N06_decl_security_conduct', 'N06'] },
+    { id: 'accuracy', label: 'Information Accuracy', keys: ['N07a_decl_accuracy', 'N07a'] },
+    { id: 'verify', label: 'Verification Consent', keys: ['N07b_decl_verify', 'N07b'] },
+    { id: 'client_share', label: 'Client / Donor Sharing', keys: ['N07d_decl_client_share', 'N07d'] },
+  ];
+  const declConfirmed = new Map<string, number>(declSpecs.map(d => [d.id, 0]));
+
+  let whatsappCount = 0;
+  let emailCount = 0;
+  let emergencyContactCount = 0;
+  let durationSumMin = 0;
+  let durationCount = 0;
+  const speederRecords: ResolvedPersonnelRecord[] = [];
+  const byDeviceId = new Map<string, ResolvedPersonnelRecord[]>();
+
+  for (const rec of stream) {
+    const flat = flattenRaw(rec.raw_data);
+
+    // Surge coverage & access barriers (Section B)
+    const otherLocs = [
+      pickStr(flat, ['B11_other_localities']),
+      pickStr(flat, ['all_other_state_localities']),
+      pickStr(flat, ['B11_nearest_locality']),
+    ].filter(Boolean) as string[];
+    let hasSurge = false;
+    for (const chunk of otherLocs) {
+      for (const token of chunk.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean)) {
+        if (!['none', 'no', 'na', 'n/a', '0'].includes(token.toLowerCase())) {
+          surgeLocalitiesSet.add(token.toLowerCase());
+          hasSurge = true;
+        }
+      }
+    }
+    if (hasSurge) multiLocalityPersonnel++;
+
+    const otherStatesRaw = pickStr(flat, ['other_states_count']);
+    if (otherStatesRaw && Number(otherStatesRaw) > 0) crossStatePersonnel++;
+
+    incMap(roadCounts, pickStr(flat, ['B10_road']));
+    const barriersRaw = pickStr(flat, ['B10_barriers']);
+    if (barriersRaw) {
+      for (const b of barriersRaw.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean)) {
+        incMap(barrierCounts, b);
+      }
+    }
+
+    // Finance, Banking & Contracts (Sections A, L, M)
+    incMap(contractCounts, pickStr(flat, ['A00_contract_type']));
+    if (pickStr(flat, ['A00_wfp_id'])) wfpIdCount++;
+    const hasContractVal = (pickStr(flat, ['M01_has_contract']) ?? '').toLowerCase();
+    if (['yes', 'true', '1', 'ok'].includes(hasContractVal)) activeContractCount++;
+
+    incMap(bankCounts, pickStr(flat, ['L01']));
+    incMap(mobileMoneyCounts, pickStr(flat, ['L06_provider']));
+    if (pickStr(flat, ['L07_proxy_name', 'L07_proxy_bank', 'L07_proxy_id'])) {
+      proxyAccounts.push(rec);
+    }
+
+    // Compliance, Vetting & COI (Section N)
+    const coiVal = (pickStr(flat, ['N02_coi_has']) ?? '').toLowerCase();
+    if (['yes', 'true', '1'].includes(coiVal)) coiFlagged.push(rec);
+    const vetVal = (pickStr(flat, ['N01_vetting_history']) ?? '').toLowerCase();
+    if (['yes', 'true', '1'].includes(vetVal)) vettingFlagged.push(rec);
+
+    for (const ds of declSpecs) {
+      const val = (pickStr(flat, ds.keys) ?? '').toLowerCase();
+      if (['ok', 'yes', 'true', '1', 'agree', 'agreed', 'confirmed'].includes(val)) {
+        declConfirmed.set(ds.id, (declConfirmed.get(ds.id) ?? 0) + 1);
+      }
+    }
+
+    // Reachability & Audit (Section D + start/end/deviceid)
+    const waSame = (pickStr(flat, ['D00_wa_same']) ?? '').toLowerCase();
+    if (['yes', 'true', '1'].includes(waSame) || pickStr(flat, ['D00_wa_full', 'D00_wa'])) {
+      whatsappCount++;
+    }
+    const hasEmailVal = (pickStr(flat, ['D02_has_email']) ?? '').toLowerCase();
+    if (['yes', 'true', '1'].includes(hasEmailVal) || pickStr(flat, ['D02']) || rec.email) {
+      emailCount++;
+    }
+    if (pickStr(flat, ['D04', 'D05_full', 'D05'])) {
+      emergencyContactCount++;
+    }
+
+    const startStr = pickStr(flat, ['start']);
+    const endStr = pickStr(flat, ['end']);
+    if (startStr && endStr) {
+      const diffMin = (new Date(endStr).getTime() - new Date(startStr).getTime()) / 60_000;
+      if (Number.isFinite(diffMin) && diffMin > 0.05 && diffMin <= 240) {
+        durationSumMin += diffMin;
+        durationCount++;
+        if (diffMin < 2) speederRecords.push(rec);
+      }
+    }
+
+    const devId = pickStr(flat, ['deviceid']);
+    if (devId) {
+      const list = byDeviceId.get(devId) ?? [];
+      list.push(rec);
+      byDeviceId.set(devId, list);
+    }
+  }
+
+  const sharedDeviceGroups = [...byDeviceId.entries()]
+    .filter(([, list]) => list.length > 1)
+    .map(([deviceId, list]) => ({ deviceId, count: list.length, records: list }))
+    .sort((a, b) => b.count - a.count);
+
+  const formInsights: OdkFormInsights = {
+    surgeAndAccess: {
+      multiLocalityPersonnel,
+      crossStatePersonnel,
+      surgeLocalitiesCount: surgeLocalitiesSet.size,
+      roadConditions: toSortedList(roadCounts),
+      accessBarriers: toSortedList(barrierCounts),
+    },
+    financeAndContracts: {
+      contractTypes: toSortedList(contractCounts),
+      wfpIdCount,
+      wfpIdPct: streamPct(wfpIdCount),
+      activeContractCount,
+      activeContractPct: streamPct(activeContractCount),
+      banks: toSortedList(bankCounts),
+      mobileMoneyProviders: toSortedList(mobileMoneyCounts),
+      proxyAccounts,
+    },
+    riskAndDeclarations: {
+      coiFlagged,
+      vettingFlagged,
+      declarations: declSpecs.map(ds => {
+        const count = declConfirmed.get(ds.id) ?? 0;
+        return { id: ds.id, label: ds.label, count, pct: streamPct(count) };
+      }),
+    },
+    reachabilityAndAudit: {
+      whatsappCount,
+      whatsappPct: streamPct(whatsappCount),
+      emailCount,
+      emailPct: streamPct(emailCount),
+      emergencyContactCount,
+      emergencyContactPct: streamPct(emergencyContactCount),
+      avgCompletionMinutes: durationCount > 0 ? Number((durationSumMin / durationCount).toFixed(1)) : null,
+      speederRecords,
+      sharedDeviceGroups,
+    },
+  };
+
   let submittedToday = 0;
   let submittedLast7d = 0;
   let submittedLast30d = 0;
@@ -423,6 +647,30 @@ export function computeBiAnalytics(
       count: missingGpsRecs.length,
       records: missingGpsRecs,
     },
+    {
+      id: 'coi-or-vetting',
+      title: 'COI or Vetting History Disclosed',
+      severity: 'high',
+      description: 'Personnel reported a Conflict of Interest (N02) or Vetting History (N01) requiring HR/Compliance review.',
+      count: coiFlagged.length + vettingFlagged.length,
+      records: [...new Map([...coiFlagged, ...vettingFlagged].map(r => [r.id, r])).values()],
+    },
+    {
+      id: 'proxy-bank',
+      title: 'Proxy / Third-Party Bank Account',
+      severity: 'medium',
+      description: 'Payment routed to a proxy account (Section L07) — requires Finance verification.',
+      count: proxyAccounts.length,
+      records: proxyAccounts,
+    },
+    {
+      id: 'speeder-submission',
+      title: 'Rushed Submission (< 2 min)',
+      severity: 'info',
+      description: 'Form completed in under 2 minutes (end − start); verify data accuracy.',
+      count: speederRecords.length,
+      records: speederRecords,
+    },
   ];
 
   const totalFlags = issues.reduce((s, i) => s + i.count, 0);
@@ -451,6 +699,7 @@ export function computeBiAnalytics(
     languages: [...langCounts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
     submissionTypes: { newCount, updateCount, unknownCount },
     dataQuality: { healthScorePct, totalFlags, issues },
+    formInsights,
   };
 }
 

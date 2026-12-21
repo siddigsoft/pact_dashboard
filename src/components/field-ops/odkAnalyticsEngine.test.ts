@@ -132,4 +132,47 @@ describe('ODK BI Analytics Engine', () => {
     expect(sections[0].entries[0]).toEqual({ label: 'Full Name', value: 'Ahmed Ali' });
     expect(sections[1].entries[0]).toEqual({ label: 'PSEA Policy Declaration', value: 'Confirmed' });
   });
+
+  it('computes PFT_2025_12_09 formInsights for surge mobility, banking/proxy, COI/vetting, and speed/device audit', () => {
+    const sub1 = makeRec({
+      id: 's1',
+      raw_data: {
+        start: '2026-12-21T08:00:00.000Z',
+        end: '2026-12-21T08:01:00.000Z', // 1 min -> rushed speeder
+        deviceid: 'dev-shared-1',
+        SECTION_A: { A00_contract_type: 'Enumerator', A00_wfp_id: 'WFP-101' },
+        SECTION_B: { B10_road: 'paved', B10_barriers: 'flooding checkpoint', B11_other_localities: 'Medani Hasahisa', other_states_count: '1' },
+        SECTION_D: { D00_wa_same: 'yes', D02_has_email: 'yes', D04: 'Brother' },
+        SECTION_L: { L00_account_active: 'yes', L01: 'Bank of Khartoum', L07_proxy_name: 'Uncle Ali' },
+        SECTION_M: { M01_has_contract: 'yes' },
+        SECTION_N: { N01_vetting_history: 'no', N02_coi_has: 'yes', N03_decl_psea: 'OK', N04_decl_data_protection: 'OK' },
+      },
+    });
+    const sub2 = makeRec({
+      id: 's2',
+      raw_data: {
+        start: '2026-12-21T09:00:00.000Z',
+        end: '2026-12-21T09:10:00.000Z', // 10 min
+        deviceid: 'dev-shared-1',
+        SECTION_A: { A00_contract_type: 'Supervisor' },
+        SECTION_N: { N01_vetting_history: 'yes', N02_coi_has: 'no', N03_decl_psea: 'OK' },
+      },
+    });
+    const customHubs = [{ id: 'khartoum-ao', name: 'Khartoum AO', color: '#2563eb', states: ['gezira'] }];
+    const analysis = computeCoverageGaps([sub1, sub2], [], { customHubs });
+    const bi = computeBiAnalytics(analysis, analysis.resolvedRecords, customHubs);
+
+    expect(bi.formInsights.surgeAndAccess.multiLocalityPersonnel).toBe(1);
+    expect(bi.formInsights.surgeAndAccess.crossStatePersonnel).toBe(1);
+    expect(bi.formInsights.surgeAndAccess.surgeLocalitiesCount).toBe(2);
+    expect(bi.formInsights.financeAndContracts.wfpIdCount).toBe(1);
+    expect(bi.formInsights.financeAndContracts.activeContractCount).toBe(1);
+    expect(bi.formInsights.financeAndContracts.proxyAccounts).toHaveLength(1);
+    expect(bi.formInsights.riskAndDeclarations.coiFlagged).toHaveLength(1);
+    expect(bi.formInsights.riskAndDeclarations.vettingFlagged).toHaveLength(1);
+    expect(bi.formInsights.reachabilityAndAudit.whatsappCount).toBe(1);
+    expect(bi.formInsights.reachabilityAndAudit.speederRecords).toHaveLength(1);
+    expect(bi.formInsights.reachabilityAndAudit.sharedDeviceGroups).toHaveLength(1);
+    expect(bi.formInsights.reachabilityAndAudit.avgCompletionMinutes).toBe(5.5);
+  });
 });
