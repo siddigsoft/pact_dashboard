@@ -19,49 +19,22 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
 import {
   extractSubmissionDocuments,
-  invokeOdkSyncFunction,
   type OdkSubmissionDocument,
   type ResolvedPersonnelRecord,
 } from './odkFieldTeamUtils';
 import { formatOdkFieldName } from './odkFormFieldLabels';
+import {
+  fetchOdkAttachmentCached,
+  formatAttachmentBytes,
+  getCachedOdkAttachment,
+  type CachedOdkAttachment,
+} from './odkAttachmentCache';
 
 interface OdkDocumentsPanelProps {
   configSlug: string;
   submissions: ResolvedPersonnelRecord[];
-}
-
-interface CachedAttachment {
-  objectUrl: string;
-  contentType: string;
-  sizeBytes: number;
-}
-
-// Persistent session cache so thumbnails, previews, and downloads are instant (0ms on repeat)
-const attachmentBlobCache = new Map<string, CachedAttachment>();
-const inFlightFetches = new Map<string, Promise<CachedAttachment | null>>();
-
-function base64ToBlobUrl(base64: string, contentType: string): CachedAttachment {
-  const binary = atob(base64);
-  const len = binary.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const blob = new Blob([bytes], { type: contentType });
-  return {
-    objectUrl: URL.createObjectURL(blob),
-    contentType,
-    sizeBytes: len,
-  };
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function buildDownloadFilename(doc: OdkSubmissionDocument, fieldLabel: string): string {
@@ -103,41 +76,28 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
   }, [docs, kindFilter, search]);
 
   const loadAttachment = useCallback(
-    async (doc: OdkSubmissionDocument, silent = false): Promise<CachedAttachment | null> => {
-      const existing = attachmentBlobCache.get(doc.id);
+    async (doc: OdkSubmissionDocument, silent = false): Promise<CachedOdkAttachment | null> => {
+      const existing = getCachedOdkAttachment(doc.id);
       if (existing) return existing;
 
-      const inflight = inFlightFetches.get(doc.id);
-      if (inflight) return inflight;
-
-      const promise = (async () => {
-        const { data, errorMessage } = await invokeOdkSyncFunction(supabase as any, {
-          action: 'download_attachment',
-          configSlug,
-          instanceId: doc.instanceId,
-          filename: doc.filename,
-        });
-        if (errorMessage || !data?.base64) {
-          if (!silent) {
-            toast({
-              title: 'Could not load ODK document',
-              description: errorMessage || 'Ensure the latest odk-field-team-sync Edge Function is deployed.',
-              variant: 'destructive',
-            });
-          }
-          return null;
-        }
-        const contentType = String(data.contentType || 'application/octet-stream');
-        const cached = base64ToBlobUrl(String(data.base64), contentType);
-        attachmentBlobCache.set(doc.id, cached);
-        setCacheVersion(v => v + 1);
-        return cached;
-      })().finally(() => {
-        inFlightFetches.delete(doc.id);
+      const { asset, errorMessage } = await fetchOdkAttachmentCached({
+        docId: doc.id,
+        configSlug,
+        instanceId: doc.instanceId,
+        filename: doc.filename,
       });
-
-      inFlightFetches.set(doc.id, promise);
-      return promise;
+      if (!asset) {
+        if (!silent && errorMessage) {
+          toast({
+            title: 'Could not load ODK document',
+            description: errorMessage,
+            variant: 'destructive',
+          });
+        }
+        return null;
+      }
+      setCacheVersion(v => v + 1);
+      return asset;
     },
     [configSlug, toast],
   );
@@ -145,7 +105,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
   // Auto-prefetch thumbnails for visible image cards (up to 12 at a time, 4 concurrent) so cards & preview are instant
   useEffect(() => {
     const toPrefetch = filtered
-      .filter(d => d.kind === 'image' && !attachmentBlobCache.has(d.id))
+      .filter(d => d.kind === 'image' && !getCachedOdkAttachment(d.id))
       .slice(0, 12);
     if (toPrefetch.length === 0) return;
 
@@ -184,16 +144,16 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
 
   // Ensure active preview & adjacent slide are loaded immediately
   const activePreviewDoc = previewIndex !== null ? filtered[previewIndex] ?? null : null;
-  const activePreviewAsset = activePreviewDoc ? attachmentBlobCache.get(activePreviewDoc.id) ?? null : null;
+  const activePreviewAsset = activePreviewDoc ? getCachedOdkAttachment(activePreviewDoc.id) : null;
 
   useEffect(() => {
     if (previewIndex === null) return;
     const current = filtered[previewIndex];
-    if (current && !attachmentBlobCache.has(current.id)) {
+    if (current && !getCachedOdkAttachment(current.id)) {
       void loadAttachment(current, false);
     }
     const next = filtered[previewIndex + 1];
-    if (next && next.kind === 'image' && !attachmentBlobCache.has(next.id)) {
+    if (next && next.kind === 'image' && !getCachedOdkAttachment(next.id)) {
       void loadAttachment(next, true);
     }
   }, [previewIndex, filtered, loadAttachment]);
@@ -203,7 +163,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
     setRotation(0);
     setPreviewIndex(index);
     const doc = filtered[index];
-    if (doc && !attachmentBlobCache.has(doc.id)) {
+    if (doc && !getCachedOdkAttachment(doc.id)) {
       void loadAttachment(doc, false);
     }
   };
@@ -272,7 +232,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
           {filtered.map((doc, idx) => {
             const Icon = doc.kind === 'image' ? FileImage : doc.kind === 'pdf' ? FileText : File;
-            const cached = attachmentBlobCache.get(doc.id);
+            const cached = getCachedOdkAttachment(doc.id);
             const isDownloadLoading = loadingId === `${doc.id}:download`;
             const canPreview = doc.kind === 'image' || doc.kind === 'pdf';
 
@@ -280,7 +240,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
               <div
                 key={doc.id}
                 onMouseEnter={() => {
-                  if (canPreview && !attachmentBlobCache.has(doc.id)) {
+                  if (canPreview && !getCachedOdkAttachment(doc.id)) {
                     void loadAttachment(doc, true);
                   }
                 }}
@@ -322,7 +282,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
 
                   {cached && (
                     <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-medium bg-black/60 text-white">
-                      {formatFileSize(cached.sizeBytes)}
+                      {formatAttachmentBytes(cached.sizeBytes)}
                     </span>
                   )}
 
@@ -511,7 +471,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
             {/* Footer */}
             <div className="px-5 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] text-slate-500">
-                {activePreviewAsset ? `${formatFileSize(activePreviewAsset.sizeBytes)} · ` : ''}
+                {activePreviewAsset ? `${formatAttachmentBytes(activePreviewAsset.sizeBytes)} · ` : ''}
                 Use ← / → arrow keys to browse files
               </span>
               <div className="flex items-center gap-2">

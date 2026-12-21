@@ -67,7 +67,7 @@ import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetCon
 import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
 import { AoLeaderboardStrip, OdkExecutiveAnalyticsPanel } from '@/components/field-ops/OdkExecutiveAnalyticsPanel';
 import { OdkReadinessQualityPanel } from '@/components/field-ops/OdkReadinessQualityPanel';
-import { flattenOdkRecordForDisplay } from '@/components/field-ops/odkFormFieldLabels';
+import { OdkLocalityDetailModal, OdkRecordInspectorModal } from '@/components/field-ops/OdkLocalityDetailModal';
 import {
   exportAnalyticsTabExcel,
   exportAnalyticsTabPdf,
@@ -1345,73 +1345,26 @@ function OdkDashboardInner({
 
       {/* Locality Detail Modal */}
       {selectedLocality && (
-        <Dialog open onOpenChange={() => setSelectedLocality(null)}>
-          <DialogContent className="max-w-2xl max-h-[82vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <MapPin className="w-4 h-4 text-teal-600" />
-                {selectedLocality.localityName} — {selectedLocality.stateName}
-              </DialogTitle>
-              <DialogDescription>
-                {selectedLocality.hubName} · Active Team: {selectedLocality.actualTotal}
-                {selectedLocality.targetTotal > 0 ? ` · Target: ${selectedLocality.targetTotal} · Shortfall: ${selectedLocality.shortfall}` : ''}
-              </DialogDescription>
-            </DialogHeader>
-            {selectedLocality.records.length === 0 ? (
-              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-800 space-y-1">
-                <p className="font-semibold">Critical Coverage Gap — 0 Personnel Assigned</p>
-                <p>No active field team personnel have been synced from ODK Central for {selectedLocality.localityName} yet.</p>
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg">
-                {selectedLocality.records.map(r => (
-                  <div key={r.id} className="p-3 flex items-center justify-between gap-3 hover:bg-slate-50">
-                    <div>
-                      <p className="text-xs font-semibold text-slate-800">{r.full_name ?? 'Unnamed personnel'}</p>
-                      <p className="text-[11px] text-slate-500">
-                        {[r.role, r.gender, !publicMode ? r.phone : null, !publicMode ? r.email : null].filter(Boolean).join(' · ') || 'No additional details'}
-                      </p>
-                    </div>
-                    <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setSelectedRecord(r)}>
-                      Full ODK Record
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </DialogContent>
-        </Dialog>
+        <OdkLocalityDetailModal
+          locality={selectedLocality}
+          submissions={submissionAnalysis.resolvedRecords}
+          bi={globalBi}
+          configSlug={config?.slug ?? 'field_team_2027'}
+          publicMode={publicMode}
+          onClose={() => setSelectedLocality(null)}
+          onInspectRecord={r => setSelectedRecord(r)}
+        />
       )}
 
       {/* Full ODK Record Inspector Modal */}
       {selectedRecord && (
-        <Dialog open onOpenChange={() => setSelectedRecord(null)}>
-          <DialogContent className="max-w-2xl max-h-[82vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle>{selectedRecord.full_name ?? 'ODK Personnel Record'}</DialogTitle>
-              <DialogDescription>
-                {selectedRecord.resolvedHubName} · {selectedRecord.resolvedStateName} · {selectedRecord.resolvedLocalityName}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="space-y-3">
-              {flattenOdkRecordForDisplay(selectedRecord.raw_data).map(section => (
-                <div key={section.sectionTitle} className="border border-slate-200 rounded-lg overflow-hidden">
-                  <div className="bg-slate-50 px-3 py-1.5 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                    {section.sectionTitle}
-                  </div>
-                  <div className="divide-y divide-slate-100 text-xs">
-                    {section.entries.map((entry, idx) => (
-                      <div key={`${entry.label}-${idx}`} className="grid grid-cols-3 gap-3 px-3 py-2">
-                        <span className="font-medium text-slate-500">{entry.label}</span>
-                        <span className="col-span-2 text-slate-800 break-words">{entry.value}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </DialogContent>
-        </Dialog>
+        <OdkRecordInspectorModal
+          record={selectedRecord}
+          submissions={submissionAnalysis.resolvedRecords}
+          bi={globalBi}
+          configSlug={config?.slug ?? 'field_team_2027'}
+          onClose={() => setSelectedRecord(null)}
+        />
       )}
 
       {/* Admin Dialogs (never rendered in publicMode) */}
