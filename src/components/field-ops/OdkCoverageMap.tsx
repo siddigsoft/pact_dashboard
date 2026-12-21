@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react';
-import { MapContainer, TileLayer, GeoJSON, CircleMarker, Popup } from 'react-leaflet';
-import type { Layer, PathOptions } from 'leaflet';
+import { useEffect, useMemo, useState } from 'react';
+import { MapContainer, TileLayer, GeoJSON, Marker, Popup, useMap } from 'react-leaflet';
+import L, { type Layer, type PathOptions } from 'leaflet';
 import 'leaflet/dist/leaflet.css';
+import { Crosshair, Layers, MapPin, Maximize2, Minimize2 } from 'lucide-react';
 import { sudanStateBoundaries } from '@/data/sudanGeoJSON';
 import type { OdkHubConfig, ResolvedPersonnelRecord, StateGapRow } from './odkFieldTeamUtils';
 
-export type MapColorMode = 'status' | 'hub' | 'role';
+export type MapColorMode = 'hub' | 'role' | 'status';
 
 interface OdkCoverageMapProps {
   states: StateGapRow[];
@@ -33,10 +34,9 @@ const ROLE_COLORS: Record<ResolvedPersonnelRecord['roleBucket'], { fill: string;
   supervisor: { fill: '#7c3aed', label: 'Supervisor' },
   coordinator: { fill: '#2563eb', label: 'Coordinator' },
   enumerator: { fill: '#059669', label: 'Enumerator / Collector' },
-  other: { fill: '#ea580c', label: 'Other Role' },
+  other: { fill: '#7c3aed', label: 'Field Team' },
 };
 
-// Approximate centroids for Sudan states when an ODK record has no GPS geopoint
 const STATE_CENTROIDS: Record<string, [number, number]> = {
   khartoum: [15.55, 32.55],
   gezira: [14.4, 33.4],
@@ -57,6 +57,20 @@ const STATE_CENTROIDS: Record<string, [number, number]> = {
   'central-darfur': [12.9, 23.5],
   'east-darfur': [11.5, 26.4],
 };
+
+function createPinIcon(color: string) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="36" viewBox="0 0 28 36">
+    <path d="M14 1C6.82 1 1 6.82 1 14c0 9.6 13 21 13 21s13-11.4 13-21C27 6.82 21.18 1 14 1z" fill="${color}" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="14" cy="13.5" r="4.5" fill="#ffffff"/>
+  </svg>`;
+  return L.divIcon({
+    html: svg,
+    className: 'odk-map-pin',
+    iconSize: [28, 36],
+    iconAnchor: [14, 35],
+    popupAnchor: [0, -32],
+  });
+}
 
 function parseGeoValue(v: unknown): [number, number] | null {
   if (!v) return null;
@@ -109,18 +123,43 @@ export function extractRecordCoordinates(rec: ResolvedPersonnelRecord): { coords
   }
   if (rec.resolvedStateId && STATE_CENTROIDS[rec.resolvedStateId]) {
     const [baseLat, baseLng] = STATE_CENTROIDS[rec.resolvedStateId];
-    // Deterministic small jitter so markers in the same state don't completely overlap
     let hash = 0;
     for (let i = 0; i < rec.id.length; i++) hash = ((hash << 5) - hash + rec.id.charCodeAt(i)) | 0;
-    const dLat = ((hash % 100) / 100) * 0.45;
-    const dLng = (((hash >> 7) % 100) / 100) * 0.45;
+    const dLat = ((hash % 100) / 100) * 0.25;
+    const dLng = (((hash >> 7) % 100) / 100) * 0.25;
     return { coords: [baseLat + dLat, baseLng + dLng], isExactGps: false };
   }
   return null;
 }
 
+function FitBoundsController({
+  points,
+  fitTrigger,
+}: {
+  points: Array<[number, number]>;
+  fitTrigger: number;
+}) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (points.length === 0) return;
+    if (points.length === 1) {
+      map.setView(points[0], 14, { animate: true });
+      return;
+    }
+    const bounds = L.latLngBounds(points);
+    map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15, animate: true });
+  }, [map, points, fitTrigger]);
+
+  return null;
+}
+
 export function OdkCoverageMap({ states, records, customHubs, selectedStateId, onSelectState }: OdkCoverageMapProps) {
   const [colorMode, setColorMode] = useState<MapColorMode>('hub');
+  const [showStateOverlay, setShowStateOverlay] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [fitTrigger, setFitTrigger] = useState(0);
+
   const stateMap = useMemo(() => new Map(states.map(s => [s.stateId, s])), [states]);
 
   const hubPalette = useMemo(() => {
@@ -130,28 +169,39 @@ export function OdkCoverageMap({ states, records, customHubs, selectedStateId, o
     return HUB_COLORS;
   }, [customHubs]);
 
+  const iconCache = useMemo(() => {
+    const cache = new Map<string, L.DivIcon>();
+    const getIcon = (color: string) => {
+      if (!cache.has(color)) cache.set(color, createPinIcon(color));
+      return cache.get(color)!;
+    };
+    return getIcon;
+  }, []);
+
   const mapMarkers = useMemo(() => {
     const list: Array<{ rec: ResolvedPersonnelRecord; coords: [number, number]; isExactGps: boolean; color: string }> = [];
-    for (const rec of records.slice(0, 800)) {
+    for (const rec of records.slice(0, 1000)) {
       const loc = extractRecordCoordinates(rec);
       if (!loc) continue;
-      let color = '#2563eb';
+      let color = '#7c3aed';
       if (colorMode === 'hub') {
-        color = (rec.resolvedHubId && hubPalette[rec.resolvedHubId]?.fill) || '#64748b';
+        color = (rec.resolvedHubId && hubPalette[rec.resolvedHubId]?.fill) || '#7c3aed';
       } else if (colorMode === 'role') {
         color = ROLE_COLORS[rec.roleBucket].fill;
       } else {
         const st = rec.resolvedStateId ? stateMap.get(rec.resolvedStateId) : undefined;
-        color = st ? STATUS_COLORS[st.status].fill : '#0d9488';
+        color = st ? STATUS_COLORS[st.status].fill : '#10b981';
       }
       list.push({ rec, coords: loc.coords, isExactGps: loc.isExactGps, color });
     }
     return list;
   }, [records, colorMode, stateMap, hubPalette]);
 
-  const mapKey = useMemo(
-    () => `${colorMode}-${selectedStateId ?? 'all'}-${Object.entries(hubPalette).map(([k, v]) => `${k}:${v.fill}`).join(',')}-${states.map(s => `${s.stateId}:${s.hubId}:${s.actualTotal}:${s.status}`).join('|')}`,
-    [colorMode, states, selectedStateId, hubPalette],
+  const markerPoints = useMemo(() => mapMarkers.map(m => m.coords), [mapMarkers]);
+
+  const overlayKey = useMemo(
+    () => `${colorMode}-${selectedStateId ?? 'all'}-${Object.entries(hubPalette).map(([k, v]) => `${k}:${v.fill}`).join(',')}`,
+    [colorMode, selectedStateId, hubPalette],
   );
 
   const styleFeature = (feature: any): PathOptions => {
@@ -162,33 +212,26 @@ export function OdkCoverageMap({ states, records, customHubs, selectedStateId, o
       const hubFill = hubPalette[row.hubId]?.fill ?? '#64748b';
       return {
         fillColor: hubFill,
-        fillOpacity: isSelected ? 0.45 : 0.22,
+        fillOpacity: isSelected ? 0.35 : 0.14,
         color: isSelected ? '#0f172a' : hubFill,
-        weight: isSelected ? 3 : 1.5,
+        weight: isSelected ? 2.5 : 1.2,
       };
     }
     const palette = row ? STATUS_COLORS[row.status] : STATUS_COLORS.critical_gap;
     return {
       fillColor: palette.fill,
-      fillOpacity: isSelected ? 0.55 : 0.28,
+      fillOpacity: isSelected ? 0.35 : 0.14,
       color: isSelected ? '#0f172a' : palette.stroke,
-      weight: isSelected ? 3 : 1.5,
+      weight: isSelected ? 2.5 : 1.2,
     };
   };
 
   const onEachFeature = (feature: any, layer: Layer) => {
     const id = feature?.properties?.id as string | undefined;
-    const name = feature?.properties?.name ?? id ?? 'State';
     const row = id ? stateMap.get(id) : undefined;
-    const tooltipHtml = row
-      ? `<div style="font-size:12px;line-height:1.4">
-          <strong>${row.stateName}</strong> <span style="color:#64748b">(${row.hubName})</span><br/>
-          Active Team: <strong>${row.actualTotal}</strong>${row.targetTotal > 0 ? ` / Target: <strong>${row.targetTotal}</strong>` : ''}<br/>
-          Covered Localities: <strong>${row.coveredLocalities + row.understaffedLocalities}/${row.totalLocalities}</strong><br/>
-          Critical Gaps (0 Staff): <strong style="color:${row.criticalGapLocalities > 0 ? '#dc2626' : '#059669'}">${row.criticalGapLocalities}</strong>
-        </div>`
-      : `<strong>${name}</strong>`;
-    layer.bindTooltip(tooltipHtml, { sticky: true });
+    if (row) {
+      layer.bindTooltip(`<strong>${row.stateName}</strong> (${row.hubName}) · Active: ${row.actualTotal}`, { sticky: true });
+    }
     layer.on('click', () => {
       if (id) onSelectState(id);
     });
@@ -196,10 +239,10 @@ export function OdkCoverageMap({ states, records, customHubs, selectedStateId, o
 
   return (
     <div className="relative rounded-xl border border-slate-200 overflow-hidden bg-slate-50 shadow-sm">
-      {/* Map Color Mode Bar */}
+      {/* Top Control Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-white border-b border-slate-200 text-xs">
-        <div className="flex items-center gap-1.5">
-          <span className="font-semibold text-slate-600 mr-1">Color Live Map By:</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-semibold text-slate-600 mr-1">Pin Color:</span>
           {([
             { id: 'hub', label: 'Hub' },
             { id: 'role', label: 'Role' },
@@ -219,68 +262,115 @@ export function OdkCoverageMap({ states, records, customHubs, selectedStateId, o
             </button>
           ))}
         </div>
-        <span className="text-slate-500">
-          Showing <strong>{mapMarkers.length}</strong> live submission pin(s)
-        </span>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowStateOverlay(v => !v)}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium border transition-colors ${
+              showStateOverlay
+                ? 'bg-teal-50 text-teal-800 border-teal-200'
+                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+            title="Toggle Sudan state boundary overlay"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            Boundaries
+          </button>
+          {markerPoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setFitTrigger(t => t + 1)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-medium bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+              title="Zoom to fit all submission pins"
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              Fit Pins
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpanded(e => !e)}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md font-medium bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
+            title={expanded ? 'Compact height' : 'Expand map height'}
+          >
+            {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+        </div>
       </div>
 
-      <div className="h-[460px] w-full">
+      {/* Live Map Canvas */}
+      <div className={`relative w-full transition-all ${expanded ? 'h-[640px]' : 'h-[470px]'}`}>
+        {/* ODK Central-style floating pill */}
+        <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-[400]">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/95 backdrop-blur px-3.5 py-1 text-xs font-semibold text-slate-700 shadow-md border border-slate-200/80">
+            <MapPin className="w-3.5 h-3.5 text-teal-600" />
+            Showing {mapMarkers.length} of {records.length}
+          </div>
+        </div>
+
         <MapContainer
           center={[15.5, 30.2]}
           zoom={5}
-          minZoom={4}
-          maxZoom={12}
-          scrollWheelZoom={false}
+          minZoom={2}
+          maxZoom={19}
+          scrollWheelZoom
           style={{ height: '100%', width: '100%' }}
         >
           <TileLayer
             attribution="&copy; OpenStreetMap contributors"
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            maxZoom={19}
           />
-          <GeoJSON
-            key={mapKey}
-            data={sudanStateBoundaries as any}
-            style={styleFeature}
-            onEachFeature={onEachFeature}
-          />
+          <FitBoundsController points={markerPoints} fitTrigger={fitTrigger} />
+          {showStateOverlay && (
+            <GeoJSON
+              key={overlayKey}
+              data={sudanStateBoundaries as any}
+              style={styleFeature}
+              onEachFeature={onEachFeature}
+            />
+          )}
           {mapMarkers.map(({ rec, coords, isExactGps, color }) => (
-            <CircleMarker
+            <Marker
               key={`${rec.id}-${colorMode}`}
-              center={coords}
-              radius={isExactGps ? 7 : 6}
-              pathOptions={{
-                color: '#ffffff',
-                weight: 1.5,
-                fillColor: color,
-                fillOpacity: 0.9,
+              position={coords}
+              icon={iconCache(color)}
+              eventHandlers={{
+                click: () => {
+                  if (rec.resolvedStateId) onSelectState(rec.resolvedStateId);
+                },
               }}
             >
               <Popup>
-                <div className="text-xs space-y-1 min-w-[170px]">
-                  <p className="font-bold text-slate-900">{rec.full_name ?? 'ODK Submission'}</p>
-                  <p className="text-slate-600">{rec.role ?? 'Field Team'} {rec.gender ? `· ${rec.gender}` : ''}</p>
-                  <p className="text-slate-700 font-medium">
+                <div className="text-xs space-y-1 min-w-[190px]">
+                  <p className="font-bold text-slate-900 text-sm">{rec.full_name ?? 'ODK Submission'}</p>
+                  <p className="text-slate-600">
+                    {rec.role ?? 'Field Team'}{rec.gender ? ` · ${rec.gender}` : ''}
+                  </p>
+                  <p className="text-slate-800 font-medium">
                     {rec.resolvedLocalityName}, {rec.resolvedStateName}
                   </p>
                   <p className="text-[11px] text-slate-500">{rec.resolvedHubName}</p>
+                  {rec.phone && <p className="text-[11px] text-slate-600">Phone: {rec.phone}</p>}
                   {rec.timestamp && (
                     <p className="text-[10px] text-slate-400">
-                      Synced: {new Date(rec.timestamp).toLocaleString()}
+                      Submitted: {new Date(rec.timestamp).toLocaleString()}
                     </p>
                   )}
-                  <p className="text-[10px] text-teal-700 font-medium">
+                  <p className="text-[10px] text-teal-700 font-semibold pt-0.5 border-t border-slate-100">
                     {isExactGps
-                      ? `GPS: ${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`
-                      : 'Placed at state area (no GPS field in submission)'}
+                      ? `GPS: ${coords[0].toFixed(5)}, ${coords[1].toFixed(5)}`
+                      : 'Approximate state location (no GPS in record)'}
                   </p>
                 </div>
               </Popup>
-            </CircleMarker>
+            </Marker>
           ))}
         </MapContainer>
       </div>
 
-      {/* Dynamic Color Legend */}
+      {/* Color Legend */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-white border-t border-slate-200 text-xs">
         <div className="flex flex-wrap items-center gap-3.5">
           {colorMode === 'status' &&
@@ -305,7 +395,7 @@ export function OdkCoverageMap({ states, records, customHubs, selectedStateId, o
               </span>
             ))}
         </div>
-        <span className="text-slate-400">Click any state or colored pin to inspect</span>
+        <span className="text-slate-400">Scroll to zoom · Click any pin to inspect</span>
       </div>
     </div>
   );
