@@ -1113,7 +1113,12 @@ function OdkDashboardInner({
             config={config}
             states={analysis.states}
             userId={userId}
-            onSaved={invalidateAll}
+            onSaved={updatedConfig => {
+              if (updatedConfig) {
+                qc.setQueryData(['odk-sync-config'], { config: updatedConfig, migrationPending: false });
+              }
+              invalidateAll();
+            }}
             onOpenLocalityTargets={() => setTargetsOpen(true)}
           />
           <OdkTargetManagerDialog

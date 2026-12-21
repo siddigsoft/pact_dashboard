@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Building2, Loader2, Plus, RotateCcw, Save, Target, Trash2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,7 @@ interface OdkHubTargetConfigDialogProps {
   config: OdkSyncConfig | null;
   states: StateGapRow[];
   userId?: string;
-  onSaved: () => void;
+  onSaved: (updatedConfig?: OdkSyncConfig) => void;
   onOpenLocalityTargets: () => void;
 }
 
@@ -44,11 +44,14 @@ export function OdkHubTargetConfigDialog({
   const [stateTargets, setStateTargets] = useState<Record<string, number>>({});
   const [newHubName, setNewHubName] = useState('');
   const [saving, setSaving] = useState(false);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    setHubList(getEffectiveOdkHubs(config));
-    setStateTargets({ ...(config?.state_targets ?? {}) });
+    if (open && !wasOpenRef.current) {
+      setHubList(getEffectiveOdkHubs(config));
+      setStateTargets({ ...(config?.state_targets ?? {}) });
+    }
+    wasOpenRef.current = open;
   }, [open, config]);
 
   const actualByState = new Map(states.map(s => [s.stateId, s.actualTotal]));
@@ -101,7 +104,7 @@ export function OdkHubTargetConfigDialog({
         const n = Math.max(0, Math.floor(Number(v) || 0));
         if (n > 0) cleanedTargets[k] = n;
       }
-      const { error } = await supabase
+      const { data: updatedRow, error } = await supabase
         .from('odk_sync_configs' as any)
         .update({
           hub_config: hubList,
@@ -109,15 +112,23 @@ export function OdkHubTargetConfigDialog({
           updated_by: userId ?? null,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', config.id);
+        .eq('id', config.id)
+        .select('*')
+        .maybeSingle();
       if (error) {
         if (String(error.message).includes('hub_config') || String(error.message).includes('state_targets')) {
           throw new Error('Please run supabase/migrations/20261221_odk_hubs_and_attachments.sql in Supabase SQL Editor first.');
         }
         throw error;
       }
-      toast({ title: 'ODK Hubs & State Targets saved' });
-      onSaved();
+      if (!updatedRow) {
+        throw new Error('Your account did not have database write permission (0 rows updated). Check can_manage_odk_field_team() RLS policy.');
+      }
+      toast({
+        title: 'ODK Hubs & State Targets saved',
+        description: `Saved ${hubList.length} hub(s) and ${Object.keys(cleanedTargets).length} state target(s).`,
+      });
+      onSaved(updatedRow as unknown as OdkSyncConfig);
       onOpenChange(false);
     } catch (e) {
       toast({ title: 'Could not save configuration', description: (e as Error).message, variant: 'destructive' });
@@ -294,45 +305,46 @@ export function OdkHubTargetConfigDialog({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
-                    {hubList.flatMap(hub =>
-                      hub.states.map(stateId => {
-                        const st = sudanStates.find(s => s.id === stateId);
-                        if (!st) return null;
-                        const active = actualByState.get(stateId) ?? 0;
-                        const target = stateTargets[stateId] ?? 0;
-                        const shortfall = Math.max(0, target - active);
-                        return (
-                          <tr key={stateId} className="hover:bg-slate-50">
-                            <td className="px-3 py-2">
+                    {sudanStates.map(st => {
+                      const assignedHub = hubList.find(h => h.states.includes(st.id));
+                      const active = actualByState.get(st.id) ?? 0;
+                      const target = stateTargets[st.id] ?? 0;
+                      const shortfall = Math.max(0, target - active);
+                      return (
+                        <tr key={st.id} className="hover:bg-slate-50">
+                          <td className="px-3 py-2">
+                            {assignedHub ? (
                               <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                                <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: hub.color }} />
-                                {hub.name}
+                                <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: assignedHub.color }} />
+                                {assignedHub.name}
                               </span>
-                            </td>
-                            <td className="px-3 py-2 font-semibold text-slate-800">{st.name}</td>
-                            <td className="px-3 py-2 text-center font-bold text-slate-900">{active}</td>
-                            <td className="px-3 py-1.5 text-center">
-                              <Input
-                                type="number"
-                                min={0}
-                                value={target || ''}
-                                placeholder="0"
-                                onChange={e =>
-                                  setStateTargets(prev => ({
-                                    ...prev,
-                                    [stateId]: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                                  }))
-                                }
-                                className="h-7 w-24 mx-auto text-center text-xs"
-                              />
-                            </td>
-                            <td className={`px-3 py-2 text-center font-semibold ${shortfall > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
-                              {shortfall > 0 ? `-${shortfall}` : target > 0 ? 'Met' : '—'}
-                            </td>
-                          </tr>
-                        );
-                      }),
-                    )}
+                            ) : (
+                              <span className="text-slate-400 italic">Unassigned</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 font-semibold text-slate-800">{st.name}</td>
+                          <td className="px-3 py-2 text-center font-bold text-slate-900">{active}</td>
+                          <td className="px-3 py-1.5 text-center">
+                            <Input
+                              type="number"
+                              min={0}
+                              value={target || ''}
+                              placeholder="0"
+                              onChange={e =>
+                                setStateTargets(prev => ({
+                                  ...prev,
+                                  [st.id]: Math.max(0, Math.floor(Number(e.target.value) || 0)),
+                                }))
+                              }
+                              className="h-7 w-24 mx-auto text-center text-xs"
+                            />
+                          </td>
+                          <td className={`px-3 py-2 text-center font-semibold ${shortfall > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>
+                            {shortfall > 0 ? `-${shortfall}` : target > 0 ? 'Met' : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
