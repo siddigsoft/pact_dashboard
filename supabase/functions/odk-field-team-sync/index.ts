@@ -35,13 +35,13 @@ interface FieldMapping {
 }
 
 const FALLBACK_KEYS: Record<keyof FieldMapping, string[]> = {
-  full_name: ['full_name', 'fullname', 'name', 'staff_name', 'enumerator_name', 'personnel_name', 'label'],
+  full_name: ['b00', 'full_name', 'fullname', 'name', 'staff_name', 'enumerator_name', 'personnel_name', 'label'],
   hub: ['hub', 'hub_name', 'pact_hub', 'assigned_hub', 'office_hub', 'region_hub'],
-  state: ['state', 'state_name', 'admin1', 'province', 'assigned_state', 'work_state'],
-  locality: ['locality', 'locality_name', 'admin2', 'district', 'assigned_locality', 'work_locality'],
+  state: ['b05_label', 'state_label', 'state_name', 'state', 'admin1', 'province', 'assigned_state', 'work_state'],
+  locality: ['b06_label', 'locality_label', 'locality_name', 'locality', 'admin2', 'district', 'assigned_locality', 'work_locality'],
   role: ['role', 'position', 'job_title', 'designation', 'team_role', 'staff_role', 'title'],
   gender: ['gender', 'sex'],
-  phone: ['phone', 'phone_number', 'mobile', 'whatsapp', 'contact_number', 'tel'],
+  phone: ['d00_full', 'd00_wa_full', 'phone', 'phone_number', 'mobile', 'whatsapp', 'contact_number', 'tel'],
   email: ['email', 'email_address', 'work_email'],
   status: ['status', 'employment_status', 'active_status', 'availability', 'staff_status'],
 };

@@ -92,7 +92,11 @@ export function extractRecordCoordinates(rec: ResolvedPersonnelRecord): { coords
     for (const [k, v] of Object.entries(cur)) {
       if (k === '__system' || k.startsWith('@odata')) continue;
       const kl = k.toLowerCase();
-      if (kl.includes('gps') || kl.includes('geo') || kl.includes('location') || kl.includes('coord') || kl.includes('point')) {
+      if (kl === 'b09' || kl.includes('gps') || kl.includes('geo') || kl.includes('location') || kl.includes('coord') || kl.includes('point')) {
+        const parsed = parseGeoValue(v);
+        if (parsed) return { coords: parsed, isExactGps: true };
+      }
+      if (typeof v === 'string' && /^-?\d+\.\d+\s+-?\d+\.\d+(\s+-?\d+(\.\d+)?){0,2}$/.test(v.trim())) {
         const parsed = parseGeoValue(v);
         if (parsed) return { coords: parsed, isExactGps: true };
       }

@@ -333,9 +333,41 @@ export function classifyGender(raw: string | null | undefined): 'male' | 'female
   return 'other';
 }
 
+function findRawLeaf(raw: Record<string, unknown> | undefined, leafNames: string[]): string | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const targets = new Set(leafNames.map(n => n.toLowerCase()));
+  const stack: Record<string, unknown>[] = [raw];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    for (const [k, v] of Object.entries(cur)) {
+      if (k === '__system' || k.startsWith('@odata')) continue;
+      if (targets.has(k.toLowerCase()) && typeof v === 'string' && v.trim()) {
+        return v.trim();
+      }
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        stack.push(v as Record<string, unknown>);
+      }
+    }
+  }
+  return null;
+}
+
 export function resolvePersonnelRecord(record: OdkPersonnelRecord): ResolvedPersonnelRecord {
-  const stateFromRaw = resolveSudanState(record.state_id || record.state_raw);
-  const locMatch = resolveSudanLocality(record.locality_id || record.locality_raw, stateFromRaw);
+  const rawStateCandidate =
+    (!record.state_raw || /^\d+$/.test(record.state_raw.trim()))
+      ? (findRawLeaf(record.raw_data, ['B05_label', 'state_label', 'state_name']) ?? record.state_raw)
+      : record.state_raw;
+  const rawLocalityCandidate =
+    (!record.locality_raw || /^\d+$/.test(record.locality_raw.trim()))
+      ? (findRawLeaf(record.raw_data, ['B06_label', 'locality_label', 'locality_name']) ?? record.locality_raw)
+      : record.locality_raw;
+  const fullName =
+    findRawLeaf(record.raw_data, ['B00', 'full_name', 'staff_name']) ?? record.full_name;
+  const phone =
+    record.phone ?? findRawLeaf(record.raw_data, ['D00_full', 'D00_wa_full', 'D00']);
+
+  const stateFromRaw = resolveSudanState(record.state_id || rawStateCandidate);
+  const locMatch = resolveSudanLocality(record.locality_id || rawLocalityCandidate, stateFromRaw);
   const resolvedState = stateFromRaw ?? locMatch?.state ?? null;
   const resolvedLocality = locMatch?.locality ?? null;
 
@@ -348,12 +380,16 @@ export function resolvePersonnelRecord(record: OdkPersonnelRecord): ResolvedPers
 
   return {
     ...record,
+    full_name: fullName,
+    phone,
+    state_raw: rawStateCandidate,
+    locality_raw: rawLocalityCandidate,
     resolvedHubId: resolvedHub?.id ?? null,
     resolvedHubName: resolvedHub?.name ?? record.hub_raw ?? 'Unassigned Hub',
     resolvedStateId: resolvedState?.id ?? null,
-    resolvedStateName: resolvedState?.name ?? record.state_raw ?? 'Unassigned State',
+    resolvedStateName: resolvedState?.name ?? rawStateCandidate ?? 'Unassigned State',
     resolvedLocalityId: resolvedLocality?.id ?? null,
-    resolvedLocalityName: resolvedLocality?.name ?? record.locality_raw ?? 'Unassigned Locality',
+    resolvedLocalityName: resolvedLocality?.name ?? rawLocalityCandidate ?? 'Unassigned Locality',
     roleBucket: classifyRole(record.role),
     genderBucket: classifyGender(record.gender),
   };
@@ -963,10 +999,11 @@ export function extractSubmissionDocuments(records: ResolvedPersonnelRecord[]): 
     const walk = (obj: unknown, prefix: string) => {
       if (!obj || typeof obj !== 'object') return;
       for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
-        if (k === '__system' || k.startsWith('@odata')) continue;
+        if (k === '__system' || k === 'meta' || k === 'audit' || k.startsWith('@odata')) continue;
         const path = prefix ? `${prefix}.${k}` : k;
         if (typeof v === 'string') {
           const val = v.trim();
+          if (val.toLowerCase() === 'audit.csv') continue;
           if (val.length > 3 && val.length < 240 && !val.includes(' ') && DOC_EXT_RE.test(val)) {
             const dedupeKey = `${instanceId}::${val}`;
             if (!seen.has(dedupeKey)) {
