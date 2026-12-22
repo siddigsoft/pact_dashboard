@@ -327,16 +327,20 @@ export function OdkHubTargetConfigDialog({
                           <td className="px-3 py-1.5 text-center">
                             <Input
                               type="number"
+                              inputMode="numeric"
                               min={0}
                               value={target || ''}
                               placeholder="0"
+                              onFocus={e => e.currentTarget.select()}
                               onChange={e =>
                                 setStateTargets(prev => ({
                                   ...prev,
                                   [st.id]: Math.max(0, Math.floor(Number(e.target.value) || 0)),
                                 }))
                               }
-                              className="h-7 w-24 mx-auto text-center text-xs"
+                              className={`h-8 w-28 px-2 mx-auto text-center text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                                target > 0 ? 'text-slate-950 border-teal-400 bg-teal-50/40' : 'text-slate-500 bg-white'
+                              }`}
                             />
                           </td>
                           <td className={`px-3 py-2 text-center font-semibold ${shortfall > 0 ? 'text-amber-700' : 'text-emerald-700'}`}>

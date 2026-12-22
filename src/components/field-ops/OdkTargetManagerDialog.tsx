@@ -175,7 +175,7 @@ export function OdkTargetManagerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[88vh] flex flex-col gap-3">
+      <DialogContent className="max-w-5xl max-h-[88vh] flex flex-col gap-3">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Target className="w-4 h-4 text-teal-600" />
@@ -255,37 +255,53 @@ export function OdkTargetManagerDialog({
                     <td className="px-2 py-1.5 text-center">
                       <Input
                         type="number"
+                        inputMode="numeric"
                         min={0}
                         value={v.total}
+                        onFocus={e => e.currentTarget.select()}
                         onChange={e => updateDraft(l, 'total', e.target.value)}
-                        className="h-7 w-16 mx-auto text-center text-xs"
+                        className={`h-8 w-20 px-2 mx-auto text-center text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                          v.total > 0 ? 'text-slate-950 border-teal-400 bg-teal-50/40' : 'text-slate-500 bg-white'
+                        }`}
                       />
                     </td>
                     <td className="px-2 py-1.5 text-center">
                       <Input
                         type="number"
+                        inputMode="numeric"
                         min={0}
                         value={v.sup}
+                        onFocus={e => e.currentTarget.select()}
                         onChange={e => updateDraft(l, 'sup', e.target.value)}
-                        className="h-7 w-14 mx-auto text-center text-xs"
+                        className={`h-8 w-20 px-2 mx-auto text-center text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                          v.sup > 0 ? 'text-slate-950 border-slate-300 bg-white' : 'text-slate-500 bg-white'
+                        }`}
                       />
                     </td>
                     <td className="px-2 py-1.5 text-center">
                       <Input
                         type="number"
+                        inputMode="numeric"
                         min={0}
                         value={v.coord}
+                        onFocus={e => e.currentTarget.select()}
                         onChange={e => updateDraft(l, 'coord', e.target.value)}
-                        className="h-7 w-14 mx-auto text-center text-xs"
+                        className={`h-8 w-20 px-2 mx-auto text-center text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                          v.coord > 0 ? 'text-slate-950 border-slate-300 bg-white' : 'text-slate-500 bg-white'
+                        }`}
                       />
                     </td>
                     <td className="px-2 py-1.5 text-center">
                       <Input
                         type="number"
+                        inputMode="numeric"
                         min={0}
                         value={v.en}
+                        onFocus={e => e.currentTarget.select()}
                         onChange={e => updateDraft(l, 'en', e.target.value)}
-                        className="h-7 w-14 mx-auto text-center text-xs"
+                        className={`h-8 w-20 px-2 mx-auto text-center text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                          v.en > 0 ? 'text-slate-950 border-slate-300 bg-white' : 'text-slate-500 bg-white'
+                        }`}
                       />
                     </td>
                   </tr>
