@@ -18,14 +18,17 @@ import 'leaflet/dist/leaflet.css';
 import {
   Activity,
   Bookmark,
+  Camera,
   CheckCircle2,
   Crosshair,
   Download,
   Eye,
   EyeOff,
+  FileText,
   Filter,
   Globe2,
   Layers,
+  Loader2,
   Map as MapIcon,
   MapPin,
   MapPinPlus,
@@ -47,6 +50,7 @@ import {
 } from 'lucide-react';
 import { sudanRealStateBoundaries } from '@/data/sudanRealBoundaries';
 import { sudanLocalityBoundaries } from '@/data/sudanLocalityBoundaries';
+import { exportOdkMapPdf, exportOdkMapPng, type OdkMapExportOptions } from './odkMapExport';
 import type {
   CoverageStatus,
   LocalityGapRow,
@@ -465,6 +469,9 @@ export function OdkCoverageMap({
   const [fsDrawerOpen, setFsDrawerOpen] = useState(true);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportScope, setExportScope] = useState<'current' | 'selected_state' | 'all_sudan'>('current');
+  const [exportingMapFormat, setExportingMapFormat] = useState<'png' | 'pdf' | null>(null);
 
   // Distance Measurement Tool
   const [measureMode, setMeasureMode] = useState(false);
@@ -1018,6 +1025,148 @@ export function OdkCoverageMap({
   const isDarkMap = Boolean(activeBasemap.isDark);
   const hasHubList = (customHubs ?? []).length > 0;
 
+  const handleExportHighResMap = async (format: 'png' | 'pdf') => {
+    if (exportingMapFormat) return;
+    setExportingMapFormat(format);
+    try {
+      const targetStates =
+        exportScope === 'selected_state' && selectedState
+          ? [selectedState]
+          : exportScope === 'all_sudan'
+          ? states
+          : visibleStates;
+
+      const targetStateIds = new Set(targetStates.map(s => s.stateId));
+      const scopeLabel =
+        exportScope === 'selected_state' && selectedState
+          ? `${selectedState.stateName} (${selectedState.hubName})`
+          : exportScope === 'all_sudan'
+          ? 'All Sudan (18 States)'
+          : mapHubFocus !== '__all__'
+          ? customHubs?.find(h => h.id === mapHubFocus)?.name ?? mapHubFocus
+          : `Filtered View (${targetStates.length} States)`;
+
+      const legendItems =
+        colorMode === 'hub' && hasHubList
+          ? customHubs!.map(h => ({ label: h.name.replace(/\s+AO$/i, ''), color: getHubColor(h.id, customHubs) }))
+          : colorMode === 'status'
+          ? [
+              { label: 'Covered', color: '#059669' },
+              { label: 'Understaffed', color: '#D97706' },
+              { label: 'Critical Gap (0)', color: '#E11D48' },
+            ]
+          : colorMode === 'readiness'
+          ? [
+              { label: '80-100% Ready', color: '#059669' },
+              { label: '50-79%', color: '#0D9488' },
+              { label: '25-49%', color: '#D97706' },
+              { label: '<25%', color: '#E11D48' },
+            ]
+          : colorMode === 'density'
+          ? [
+              { label: '0 Staff', color: '#CBD5E1' },
+              { label: 'Low', color: '#38BDF8' },
+              { label: 'Medium', color: '#0F766E' },
+              { label: 'High', color: '#0F2041' },
+            ]
+          : [
+              { label: 'Supervisor', color: '#4F46E5' },
+              { label: 'Coordinator', color: '#0D9488' },
+              { label: 'Enumerator', color: '#2563EB' },
+            ];
+
+      const scopedPins = markerPoints
+        .filter(pt => targetStateIds.has(pt.record.resolvedStateId))
+        .map(pt => ({
+          lat: pt.lat,
+          lng: pt.lng,
+          color:
+            colorMode === 'role'
+              ? ROLE_COLORS[pt.roleKey]
+              : colorMode === 'readiness'
+              ? pt.readiness?.isReady
+                ? '#059669'
+                : '#D97706'
+              : getHubColor(pt.record.resolvedHubId, customHubs),
+          isExactGps: pt.isExactGps,
+          isReady: pt.readiness?.isReady,
+        }));
+
+      const scopedAoLinks = targetStates
+        .map(st => {
+          const targetCenter = STATE_CENTERS[st.stateId];
+          const hqCenter = AO_HQ_COORDS[st.hubId] ?? STATE_CENTERS[customHubs?.find(h => h.id === st.hubId)?.states?.[0] ?? ''];
+          if (!targetCenter || !hqCenter) return null;
+          return {
+            from: hqCenter,
+            to: targetCenter,
+            color: getHubColor(st.hubId, customHubs),
+            active: (filteredRecordCountByState.counts.get(st.stateId) ?? 0) > 0,
+          };
+        })
+        .filter(Boolean) as OdkMapExportOptions['aoLinks'];
+
+      const scopedStaff = targetStates.reduce((acc, st) => acc + (filteredRecordCountByState.counts.get(st.stateId) ?? 0), 0);
+      const scopedReady = targetStates.reduce((acc, st) => acc + (filteredRecordCountByState.readyCounts.get(st.stateId) ?? 0), 0);
+      const scopedGaps = targetStates.reduce((acc, st) => acc + st.criticalGapLocalities, 0);
+
+      const exportOpts: OdkMapExportOptions = {
+        title: 'PACT Field Team GIS Coverage Map',
+        scopeLabel,
+        activeFiltersLabel: activeFilterChips.length > 0 ? activeFilterChips.map(c => c.label).join(' · ') : undefined,
+        basemap,
+        basemapUrl: basemap === 'light' && targetStates.length <= 2 ? BASEMAPS.streets.url : activeBasemap.url,
+        referenceLabelsUrl:
+          (basemap === 'satellite' || basemap === 'light' || basemap === 'dark') && showSatLabels && !(basemap === 'light' && targetStates.length <= 2)
+            ? ESRI_REFERENCE_LABELS_URL
+            : undefined,
+        isDarkBasemap: isDarkMap,
+        colorMode,
+        showBoundaries,
+        showLocalityBoundaries: showLocalityBoundaries || targetStates.length === 1,
+        showPins,
+        showDensityRings,
+        showAoLinks,
+        fillOpacityPct,
+        borderWidth,
+        borderDashed,
+        labelStyle,
+        visibleStates: targetStates,
+        selectedStateId,
+        stateCenters: STATE_CENTERS,
+        getStateColor,
+        getStateCount: id => filteredRecordCountByState.counts.get(id) ?? 0,
+        pins: scopedPins,
+        customPins: showCustomPins
+          ? customPins.map(p => ({
+              lat: p.lat,
+              lng: p.lng,
+              label: p.label,
+              color: PIN_CATEGORY_META[p.category].color,
+              radiusKm: p.radiusKm,
+            }))
+          : [],
+        aoLinks: scopedAoLinks,
+        legendItems,
+        stats: {
+          activeStaff: scopedStaff,
+          readyPct: scopedStaff > 0 ? Math.round((scopedReady / scopedStaff) * 100) : 0,
+          gapLocalities: scopedGaps,
+          exactGps: scopedPins.filter(p => p.isExactGps).length,
+        },
+      };
+
+      if (format === 'png') {
+        await exportOdkMapPng(exportOpts);
+      } else {
+        await exportOdkMapPdf(exportOpts);
+      }
+      setExportOpen(false);
+    } finally {
+      setExportingMapFormat(null);
+    }
+  };
+
   const renderMapShell = (isFs: boolean) => (
     <div
       className={
@@ -1137,7 +1286,10 @@ export function OdkCoverageMap({
             type="button"
             onClick={() => {
               setFiltersOpen(v => !v);
-              if (!filtersOpen) setCustomizeOpen(false);
+              if (!filtersOpen) {
+                setCustomizeOpen(false);
+                setExportOpen(false);
+              }
             }}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
               filtersOpen || activeFilterChips.length > 0
@@ -1159,7 +1311,10 @@ export function OdkCoverageMap({
             type="button"
             onClick={() => {
               setCustomizeOpen(v => !v);
-              if (!customizeOpen) setFiltersOpen(false);
+              if (!customizeOpen) {
+                setFiltersOpen(false);
+                setExportOpen(false);
+              }
             }}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
               customizeOpen
@@ -1207,6 +1362,27 @@ export function OdkCoverageMap({
           >
             <Ruler className="w-3.5 h-3.5" />
             Measure
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setExportOpen(v => !v);
+              if (!exportOpen) {
+                setFiltersOpen(false);
+                setCustomizeOpen(false);
+              }
+            }}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+              exportOpen
+                ? 'bg-emerald-700 text-white border-emerald-700'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            title="Export High-Res PNG Picture, Executive PDF, or GeoJSON"
+            data-testid="btn-odk-map-export"
+          >
+            {exportingMapFormat ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+            Export Map
           </button>
 
           <button
@@ -2127,6 +2303,119 @@ export function OdkCoverageMap({
                   )}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* FLOATING HIGH-RES MAP EXPORT PANEL (Right Glass Overlay) */}
+          {exportOpen && (
+            <div className="absolute top-3 right-3 z-[410] w-76 rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-md shadow-xl p-3.5 space-y-3 text-xs">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-slate-900">
+                  <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                  High-Res Map Export
+                </span>
+                <button type="button" onClick={() => setExportOpen(false)} className="text-slate-400 hover:text-slate-700">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">Export Scope</p>
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setExportScope('current')}
+                    className={`w-full text-left px-2.5 py-2 rounded-lg border transition-colors ${
+                      exportScope === 'current'
+                        ? 'bg-teal-50 border-teal-500 text-teal-950'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <p className="font-semibold text-[11.5px]">Current Filtered View</p>
+                    <p className="text-[10px] text-slate-500">
+                      {mapHubFocus !== '__all__'
+                        ? customHubs?.find(h => h.id === mapHubFocus)?.name ?? mapHubFocus
+                        : `${visibleStates.length} visible states`}{' '}
+                      · {filteredRecords.length} staff
+                    </p>
+                  </button>
+
+                  {selectedState && (
+                    <button
+                      type="button"
+                      onClick={() => setExportScope('selected_state')}
+                      className={`w-full text-left px-2.5 py-2 rounded-lg border transition-colors ${
+                        exportScope === 'selected_state'
+                          ? 'bg-teal-50 border-teal-500 text-teal-950'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <p className="font-semibold text-[11.5px]">Selected State Only: {selectedState.stateName}</p>
+                      <p className="text-[10px] text-slate-500">
+                        Zoomed tight with all {selectedState.localities.length} locality boundaries
+                      </p>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setExportScope('all_sudan')}
+                    className={`w-full text-left px-2.5 py-2 rounded-lg border transition-colors ${
+                      exportScope === 'all_sudan'
+                        ? 'bg-teal-50 border-teal-500 text-teal-950'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <p className="font-semibold text-[11.5px]">All Sudan (18 States)</p>
+                    <p className="text-[10px] text-slate-500">Full national map with current style &amp; layers</p>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={Boolean(exportingMapFormat)}
+                  onClick={() => void handleExportHighResMap('png')}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2 rounded-lg bg-[#0F2041] hover:bg-[#1D3461] text-white font-semibold text-xs transition-colors disabled:opacity-60"
+                  data-testid="btn-odk-map-export-png"
+                >
+                  {exportingMapFormat === 'png' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Camera className="w-3.5 h-3.5 text-teal-300" />
+                  )}
+                  Download High-Res PNG (2400×1600)
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(exportingMapFormat)}
+                  onClick={() => void handleExportHighResMap('pdf')}
+                  className="w-full inline-flex items-center justify-center gap-2 py-2 rounded-lg bg-teal-700 hover:bg-teal-600 text-white font-semibold text-xs transition-colors disabled:opacity-60"
+                  data-testid="btn-odk-map-export-pdf"
+                >
+                  {exportingMapFormat === 'pdf' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <FileText className="w-3.5 h-3.5 text-teal-100" />
+                  )}
+                  Download Executive PDF (Map + Table)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    exportMapGeoJson();
+                    setExportOpen(false);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-500" />
+                  Export GIS GeoJSON (.geojson)
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400 leading-snug">
+                Includes branded header, live KPI pills, legend, north arrow, scale bar, and crisp vector boundaries.
+              </p>
             </div>
           )}
 
