@@ -3,7 +3,7 @@ import autoTable from 'jspdf-autotable';
 import { sudanRealStateBoundaries } from '@/data/sudanRealBoundaries';
 import { sudanLocalityBoundaries } from '@/data/sudanLocalityBoundaries';
 import type { StateGapSummary } from './odkFieldTeamUtils';
-import type { LabelStyle, MapBasemap, MapColorMode } from './OdkCoverageMap';
+import type { LabelStyle, LocalityLabelMode, MapBasemap, MapColorMode } from './OdkCoverageMap';
 
 export interface ExportMapPin {
   lat: number;
@@ -48,7 +48,7 @@ export interface OdkMapExportOptions {
   localityBorderColor: string;
   localityBorderWidth: number;
   localityBorderDashed: boolean;
-  showLocalityLabels: boolean;
+  localityLabelMode: LocalityLabelMode;
   showPins: boolean;
   showDensityRings: boolean;
   showAoLinks: boolean;
@@ -371,14 +371,14 @@ export async function renderHighResMapCanvas(opts: OdkMapExportOptions): Promise
     }
     ctx.restore();
 
-    // Draw crisp Locality Name + Count labels when enabled (auto-scaled for single state, AO, or full Sudan)
-    if (opts.showLocalityLabels && opts.labelStyle !== 'off') {
+    // Draw crisp Locality Name + Count labels when enabled (Off = States Only | 1 State | All Visible)
+    if (opts.localityLabelMode !== 'off' && opts.labelStyle !== 'off') {
       const labelFeatures =
-        opts.visibleStates.length <= 4
-          ? visibleLocFeatures
-          : opts.selectedStateId
+        opts.localityLabelMode === 'selected' && opts.selectedStateId
           ? visibleLocFeatures.filter((f: any) => String(f.properties?.stateId ?? '') === opts.selectedStateId)
-          : visibleLocFeatures;
+          : opts.localityLabelMode === 'all'
+          ? visibleLocFeatures
+          : [];
       const compactMode = labelFeatures.length > 35;
 
       ctx.save();

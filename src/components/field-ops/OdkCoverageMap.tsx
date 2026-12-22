@@ -78,6 +78,7 @@ function readRawField(raw: Record<string, unknown>, path: string): unknown {
 export type MapColorMode = 'hub' | 'status' | 'readiness' | 'density' | 'role';
 export type MapBasemap = 'light' | 'streets' | 'topo' | 'dark' | 'satellite';
 export type LabelStyle = 'pills' | 'minimal' | 'off';
+export type LocalityLabelMode = 'off' | 'selected' | 'all';
 
 interface CustomMapPin {
   id: string;
@@ -469,7 +470,7 @@ export function OdkCoverageMap({
   const [localityBorderColor, setLocalityBorderColor] = useState<string>('#0F2041');
   const [localityBorderWidth, setLocalityBorderWidth] = useState<number>(2.2);
   const [localityBorderDashed, setLocalityBorderDashed] = useState<boolean>(false);
-  const [showLocalityLabels, setShowLocalityLabels] = useState<boolean>(true);
+  const [localityLabelMode, setLocalityLabelMode] = useState<LocalityLabelMode>('off');
   const [fillOpacityPct, setFillOpacityPct] = useState(26);
   const [borderWidth, setBorderWidth] = useState(1.6);
   const [borderDashed, setBorderDashed] = useState(false);
@@ -971,7 +972,7 @@ export function OdkCoverageMap({
     setLocalityBorderColor('#0F2041');
     setLocalityBorderWidth(2.2);
     setLocalityBorderDashed(false);
-    setShowLocalityLabels(true);
+    setLocalityLabelMode('off');
     setFillOpacityPct(26);
     setBorderWidth(1.6);
     setBorderDashed(false);
@@ -1184,7 +1185,7 @@ export function OdkCoverageMap({
         localityBorderColor,
         localityBorderWidth,
         localityBorderDashed,
-        showLocalityLabels,
+        localityLabelMode,
         showPins,
         showDensityRings,
         showAoLinks,
@@ -1351,12 +1352,31 @@ export function OdkCoverageMap({
                 ? 'bg-[#0F2041] text-white border-[#0F2041]'
                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
             }`}
-            title="Show individual locality boundaries and names inside each state"
+            title="Show individual locality borders inside each state"
             data-testid="btn-odk-map-localities"
           >
             <Layers className="w-3.5 h-3.5" />
             Localities
           </button>
+
+          {(showLocalityBoundaries || cursorInfo.zoom >= 7) && (
+            <button
+              type="button"
+              onClick={() =>
+                setLocalityLabelMode(m => (m === 'off' ? 'selected' : m === 'selected' ? 'all' : 'off'))
+              }
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+                localityLabelMode !== 'off'
+                  ? 'bg-teal-700 text-white border-teal-700'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+              title="Control locality names on map: Off (State names only) → 1 State Only → All Visible"
+              data-testid="btn-odk-map-locality-names"
+            >
+              {localityLabelMode === 'off' ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              Names: {localityLabelMode === 'off' ? 'States Only' : localityLabelMode === 'selected' ? '1 State' : 'All Locs'}
+            </button>
+          )}
 
           <button
             type="button"
@@ -1752,6 +1772,7 @@ export function OdkCoverageMap({
                   <Marker
                     key={`lbl-${st.stateId}-${labelStyle}-${count}-${selectedStateId === st.stateId}-${colorMode}-${isDarkMap}`}
                     position={center}
+                    zIndexOffset={500}
                     icon={createStateLabelIcon(st.stateName, count, color, selectedStateId === st.stateId, labelStyle, isDarkMap)}
                     eventHandlers={{
                       click: () => {
@@ -1892,17 +1913,19 @@ export function OdkCoverageMap({
               />
             )}
 
-            {/* Locality Name & Staff Count Badges inside the Selected State (or all visible states at Z >= 8) */}
+            {/* Locality Name & Staff Count Badges (Off = State names only | 1 State | All Visible) */}
             {(showLocalityBoundaries || cursorInfo.zoom >= 7) &&
-              showLocalityLabels &&
+              localityLabelMode !== 'off' &&
               labelStyle !== 'off' &&
               sudanLocalityBoundaries.features
                 .filter((f: any) => {
                   const stId = String(f.properties?.stateId ?? '');
+                  if (localityLabelMode === 'selected') {
+                    return Boolean(selectedStateId && stId === selectedStateId);
+                  }
                   if (localityBorderScope === 'selected' && selectedStateId) return stId === selectedStateId;
                   if (localityBorderScope === 'filtered' && !visibleStateIds.has(stId)) return false;
-                  if (selectedStateId && stId === selectedStateId) return true;
-                  return cursorInfo.zoom >= 7;
+                  return true;
                 })
                 .map((f: any) => {
                   const center = f.properties?.center as [number, number] | undefined;
@@ -2290,6 +2313,39 @@ export function OdkCoverageMap({
                     </span>
                   </button>
                 ))}
+
+                {/* Locality Name Labels Mode — right at top of Layers so user never has to hunt */}
+                <div className="pt-1.5">
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="text-[10.5px] font-semibold text-slate-600">Locality Names on Map</span>
+                    <span className="text-[10px] text-slate-400">
+                      {localityLabelMode === 'off' ? 'States only' : localityLabelMode === 'selected' ? 'Selected state' : 'All visible'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {([
+                      { id: 'off', label: 'Off (States)' },
+                      { id: 'selected', label: '1 State' },
+                      { id: 'all', label: 'All Locs' },
+                    ] as const).map(opt => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setLocalityLabelMode(opt.id);
+                          if (opt.id !== 'off') setShowLocalityBoundaries(true);
+                        }}
+                        className={`px-1.5 py-1 rounded-md border text-[10.5px] font-semibold transition-colors ${
+                          localityLabelMode === opt.id
+                            ? 'bg-teal-700 text-white border-teal-700'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
               {/* Opacity & State Label Style */}
@@ -2345,12 +2401,14 @@ export function OdkCoverageMap({
                     <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Locality Borders Style</p>
                     <button
                       type="button"
-                      onClick={() => setShowLocalityLabels(v => !v)}
+                      onClick={() =>
+                        setLocalityLabelMode(m => (m === 'off' ? 'selected' : m === 'selected' ? 'all' : 'off'))
+                      }
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        showLocalityLabels ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
+                        localityLabelMode !== 'off' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
                       }`}
                     >
-                      Labels {showLocalityLabels ? 'ON' : 'OFF'}
+                      Names: {localityLabelMode === 'off' ? 'Off' : localityLabelMode === 'selected' ? '1 State' : 'All'}
                     </button>
                   </div>
 
