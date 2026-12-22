@@ -465,6 +465,11 @@ export function OdkCoverageMap({
   const [basemap, setBasemap] = useState<MapBasemap>('light');
   const [showBoundaries, setShowBoundaries] = useState(true);
   const [showLocalityBoundaries, setShowLocalityBoundaries] = useState(false);
+  const [localityBorderScope, setLocalityBorderScope] = useState<'selected' | 'filtered' | 'all'>('filtered');
+  const [localityBorderColor, setLocalityBorderColor] = useState<string>('#0F2041');
+  const [localityBorderWidth, setLocalityBorderWidth] = useState<number>(2.2);
+  const [localityBorderDashed, setLocalityBorderDashed] = useState<boolean>(false);
+  const [showLocalityLabels, setShowLocalityLabels] = useState<boolean>(true);
   const [fillOpacityPct, setFillOpacityPct] = useState(26);
   const [borderWidth, setBorderWidth] = useState(1.6);
   const [borderDashed, setBorderDashed] = useState(false);
@@ -962,6 +967,11 @@ export function OdkCoverageMap({
     setBasemap('light');
     setColorMode('hub');
     setShowBoundaries(true);
+    setLocalityBorderScope('filtered');
+    setLocalityBorderColor('#0F2041');
+    setLocalityBorderWidth(2.2);
+    setLocalityBorderDashed(false);
+    setShowLocalityLabels(true);
     setFillOpacityPct(26);
     setBorderWidth(1.6);
     setBorderDashed(false);
@@ -972,6 +982,12 @@ export function OdkCoverageMap({
     setShowSatLabels(true);
     setShowCustomPins(true);
   };
+
+  // Signature of Area Office definitions so any AO/state edit in Hubs & Targets instantly re-renders polygons
+  const hubsSignature = useMemo(
+    () => (customHubs ?? []).map(h => `${h.id}:${h.name}:${(h.states ?? []).join(',')}`).join('|'),
+    [customHubs],
+  );
 
   const getStateColor = (stateId: string): string => {
     const summary = stateMap.get(stateId);
@@ -1164,6 +1180,11 @@ export function OdkCoverageMap({
         colorMode,
         showBoundaries,
         showLocalityBoundaries: showLocalityBoundaries || targetStates.length === 1,
+        localityBorderScope,
+        localityBorderColor,
+        localityBorderWidth,
+        localityBorderDashed,
+        showLocalityLabels,
         showPins,
         showDensityRings,
         showAoLinks,
@@ -1639,7 +1660,7 @@ export function OdkCoverageMap({
             {/* REAL Official Sudan Admin-1 State Boundaries */}
             {showBoundaries && (
               <GeoJSON
-                key={`real-sudan-${colorMode}-${selectedStateId ?? 'none'}-${mapHubFocus}-${mapStatusFilter}-${hideZeroStates}-${fillOpacityPct}-${borderWidth}-${borderDashed}-${basemap}-${isZoomedIn}-${filteredRecords.length}`}
+                key={`real-sudan-${hubsSignature}-${colorMode}-${selectedStateId ?? 'none'}-${mapHubFocus}-${mapStatusFilter}-${hideZeroStates}-${fillOpacityPct}-${borderWidth}-${borderDashed}-${basemap}-${isZoomedIn}-${filteredRecords.length}`}
                 data={sudanRealStateBoundaries as any}
                 style={geoStyle as any}
                 onEachFeature={(feature, layer) => {
@@ -1803,35 +1824,41 @@ export function OdkCoverageMap({
                 );
               })}
 
-            {/* REAL Official Sudan Admin-2 Locality Boundaries (189 Localities — toggled via Localities button or auto-shown at zoom >= 7) */}
+            {/* REAL Official Sudan Admin-2 Locality Boundaries (189 Localities — customizable for Selected State, Active AO, or Full Sudan) */}
             {(showLocalityBoundaries || cursorInfo.zoom >= 7) && (
               <GeoJSON
-                key={`adm2-localities-${showLocalityBoundaries}-${selectedStateId ?? 'none'}-${cursorInfo.zoom >= 8}-${filteredRecords.length}-${mapHubFocus}`}
+                key={`adm2-localities-${hubsSignature}-${showLocalityBoundaries}-${localityBorderScope}-${localityBorderColor}-${localityBorderWidth}-${localityBorderDashed}-${selectedStateId ?? 'none'}-${cursorInfo.zoom >= 8}-${filteredRecords.length}-${mapHubFocus}`}
                 data={sudanLocalityBoundaries as any}
                 style={(feature: any) => {
                   const name = String(feature?.properties?.name ?? '');
                   const parentStateId = String(feature?.properties?.stateId ?? '');
                   const isInSelectedState = selectedStateId ? parentStateId === selectedStateId : false;
                   const isInVisibleState = visibleStateIds.has(parentStateId);
-                  if (!isInVisibleState) {
+                  const shouldShow =
+                    localityBorderScope === 'all'
+                      ? true
+                      : localityBorderScope === 'selected' && selectedStateId
+                      ? isInSelectedState
+                      : isInVisibleState;
+                  if (!shouldShow) {
                     return { color: 'transparent', weight: 0, fillOpacity: 0 };
                   }
                   const loc = matchLocalityFeature(name, parentStateId);
                   const statusColor = loc ? STATUS_COLORS[loc.status] : '#64748B';
                   const hasStaff = (loc?.actualTotal ?? 0) > 0;
                   return {
-                    color: hasStaff ? '#059669' : isInSelectedState ? '#1E3A8A' : '#64748B',
-                    weight: hasStaff ? 2.2 : isInSelectedState ? 1.6 : 0.9,
-                    opacity: isInSelectedState || hasStaff ? 0.95 : 0.6,
-                    dashArray: hasStaff || isInSelectedState ? undefined : '2 3',
+                    color: hasStaff ? '#047857' : localityBorderColor,
+                    weight: hasStaff ? Math.max(localityBorderWidth + 0.5, 2.5) : localityBorderWidth,
+                    opacity: isInSelectedState || hasStaff || localityBorderScope === 'all' ? 0.95 : 0.8,
+                    dashArray: localityBorderDashed ? '6 4' : undefined,
                     fillColor: statusColor,
                     fillOpacity: cursorInfo.zoom >= 9
-                      ? hasStaff ? 0.14 : 0.04
+                      ? hasStaff ? 0.16 : 0.04
                       : hasStaff
                       ? 0.28
                       : isInSelectedState
-                      ? 0.12
-                      : 0.04,
+                      ? 0.1
+                      : 0.03,
                   };
                 }}
                 onEachFeature={(feature: any, layer: any) => {
@@ -1867,13 +1894,15 @@ export function OdkCoverageMap({
 
             {/* Locality Name & Staff Count Badges inside the Selected State (or all visible states at Z >= 8) */}
             {(showLocalityBoundaries || cursorInfo.zoom >= 7) &&
+              showLocalityLabels &&
               labelStyle !== 'off' &&
               sudanLocalityBoundaries.features
                 .filter((f: any) => {
                   const stId = String(f.properties?.stateId ?? '');
-                  if (!visibleStateIds.has(stId)) return false;
+                  if (localityBorderScope === 'selected' && selectedStateId) return stId === selectedStateId;
+                  if (localityBorderScope === 'filtered' && !visibleStateIds.has(stId)) return false;
                   if (selectedStateId && stId === selectedStateId) return true;
-                  return cursorInfo.zoom >= 8;
+                  return cursorInfo.zoom >= 7;
                 })
                 .map((f: any) => {
                   const center = f.properties?.center as [number, number] | undefined;
@@ -2283,7 +2312,7 @@ export function OdkCoverageMap({
 
                 <div>
                   <div className="flex items-center justify-between text-[11px] mb-1">
-                    <span className="font-semibold text-slate-600">Border Thickness</span>
+                    <span className="font-semibold text-slate-600">State Border Thickness</span>
                     <span className="font-mono font-bold text-slate-900">{borderWidth.toFixed(1)}px</span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -2306,6 +2335,103 @@ export function OdkCoverageMap({
                       }`}
                     >
                       {borderDashed ? 'Dashed' : 'Solid'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Locality Border Customization (One State / Active AO / Full Sudan) */}
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <div className="flex items-center justify-between">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Locality Borders Style</p>
+                    <button
+                      type="button"
+                      onClick={() => setShowLocalityLabels(v => !v)}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        showLocalityLabels ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-500'
+                      }`}
+                    >
+                      Labels {showLocalityLabels ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-1">
+                    {([
+                      { id: 'selected', label: '1 State' },
+                      { id: 'filtered', label: 'Active AO' },
+                      { id: 'all', label: 'All Sudan' },
+                    ] as const).map(sc => (
+                      <button
+                        key={sc.id}
+                        type="button"
+                        onClick={() => {
+                          setLocalityBorderScope(sc.id);
+                          setShowLocalityBoundaries(true);
+                        }}
+                        className={`px-1.5 py-1 rounded-md border text-[10.5px] font-semibold ${
+                          localityBorderScope === sc.id
+                            ? 'bg-teal-700 text-white border-teal-700'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {sc.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold text-slate-600">Color</span>
+                    <div className="flex items-center gap-1.5">
+                      {[
+                        { hex: '#0F2041', name: 'Deep Navy' },
+                        { hex: '#FFFFFF', name: 'Crisp White' },
+                        { hex: '#0D9488', name: 'Teal' },
+                        { hex: '#D97706', name: 'Amber' },
+                        { hex: '#E11D48', name: 'Crimson' },
+                      ].map(c => (
+                        <button
+                          key={c.hex}
+                          type="button"
+                          onClick={() => {
+                            setLocalityBorderColor(c.hex);
+                            setShowLocalityBoundaries(true);
+                          }}
+                          title={c.name}
+                          className={`w-5 h-5 rounded-full border-2 transition-transform ${
+                            localityBorderColor === c.hex ? 'scale-110 ring-2 ring-offset-1 ring-teal-600 border-slate-900' : 'border-slate-300'
+                          }`}
+                          style={{ backgroundColor: c.hex }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10.5px] font-semibold text-slate-600 w-10">{localityBorderWidth.toFixed(1)}px</span>
+                    <input
+                      type="range"
+                      min={1.0}
+                      max={4.0}
+                      step={0.3}
+                      value={localityBorderWidth}
+                      onChange={e => {
+                        setLocalityBorderWidth(Number(e.target.value));
+                        setShowLocalityBoundaries(true);
+                      }}
+                      className="flex-1 accent-teal-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLocalityBorderDashed(v => !v);
+                        setShowLocalityBoundaries(true);
+                      }}
+                      className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                        localityBorderDashed
+                          ? 'bg-teal-700 text-white border-teal-700'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {localityBorderDashed ? 'Dashed' : 'Solid'}
                     </button>
                   </div>
                 </div>

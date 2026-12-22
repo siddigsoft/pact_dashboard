@@ -44,6 +44,11 @@ export interface OdkMapExportOptions {
   colorMode: MapColorMode;
   showBoundaries: boolean;
   showLocalityBoundaries: boolean;
+  localityBorderScope: 'selected' | 'filtered' | 'all';
+  localityBorderColor: string;
+  localityBorderWidth: number;
+  localityBorderDashed: boolean;
+  showLocalityLabels: boolean;
   showPins: boolean;
   showDensityRings: boolean;
   showAoLinks: boolean;
@@ -312,7 +317,7 @@ export async function renderHighResMapCanvas(opts: OdkMapExportOptions): Promise
     }
   }
 
-  // 4. Optional Admin-2 Locality Boundaries & Labels (189 localities — scoped to visible states)
+  // 4. Optional Admin-2 Locality Boundaries & Labels (customizable for Selected State, Active AO, or Full Sudan)
   if (opts.showLocalityBoundaries || opts.visibleStates.length <= 2) {
     const locLookup = new Map<string, { name: string; count: number; status: string }>();
     const normLoc = (s: string) =>
@@ -324,9 +329,17 @@ export async function renderHighResMapCanvas(opts: OdkMapExportOptions): Promise
       }
     }
 
-    const visibleLocFeatures = sudanLocalityBoundaries.features.filter((f: any) =>
-      visibleIds.has(String(f.properties?.stateId ?? '')),
-    );
+    const visibleLocFeatures = sudanLocalityBoundaries.features.filter((f: any) => {
+      const stId = String(f.properties?.stateId ?? '');
+      if (opts.localityBorderScope === 'all') return true;
+      if (opts.localityBorderScope === 'selected' && opts.selectedStateId && opts.visibleStates.length > 1) {
+        return stId === opts.selectedStateId;
+      }
+      return visibleIds.has(stId);
+    });
+
+    const locLineW = Math.max(1.2, opts.localityBorderWidth * 1.35);
+    const isWhiteStroke = opts.localityBorderColor.toUpperCase() === '#FFFFFF';
 
     ctx.save();
     for (const f of visibleLocFeatures as any[]) {
@@ -337,45 +350,60 @@ export async function renderHighResMapCanvas(opts: OdkMapExportOptions): Promise
 
       traceGeometry(ctx, f.geometry, project);
       if (hasStaff) {
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.25)';
         ctx.fill();
       }
-      ctx.strokeStyle = hasStaff
-        ? '#059669'
-        : opts.isDarkBasemap
-        ? 'rgba(226,232,240,0.65)'
-        : 'rgba(30,58,138,0.55)';
-      ctx.lineWidth = hasStaff ? 2.4 : opts.visibleStates.length <= 2 ? 1.8 : 1.1;
-      ctx.setLineDash(hasStaff || opts.visibleStates.length <= 2 ? [] : [4, 4]);
+      // Subtle contrast halo underneath so locality borders stay razor-sharp on any basemap or fill
+      ctx.save();
+      ctx.strokeStyle = isWhiteStroke ? 'rgba(15,23,42,0.35)' : 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = locLineW + 1.8;
+      ctx.setLineDash([]);
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+
+      // Main crisp locality border
+      ctx.strokeStyle = hasStaff ? '#047857' : opts.localityBorderColor;
+      ctx.lineWidth = hasStaff ? Math.max(locLineW + 0.6, 2.8) : locLineW;
+      ctx.setLineDash(opts.localityBorderDashed ? [9, 6] : []);
+      ctx.lineJoin = 'round';
       ctx.stroke();
     }
     ctx.restore();
 
-    // Draw crisp Locality Name + Count labels when exporting 1-3 states (so every locality is readable!)
-    if (opts.visibleStates.length <= 3 && opts.labelStyle !== 'off') {
+    // Draw crisp Locality Name + Count labels when enabled (auto-scaled for single state, AO, or full Sudan)
+    if (opts.showLocalityLabels && opts.labelStyle !== 'off') {
+      const labelFeatures =
+        opts.visibleStates.length <= 4
+          ? visibleLocFeatures
+          : opts.selectedStateId
+          ? visibleLocFeatures.filter((f: any) => String(f.properties?.stateId ?? '') === opts.selectedStateId)
+          : visibleLocFeatures;
+      const compactMode = labelFeatures.length > 35;
+
       ctx.save();
-      ctx.font = '700 16px system-ui, -apple-system, sans-serif';
+      ctx.font = compactMode ? '700 11px system-ui, -apple-system, sans-serif' : '700 16px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      for (const f of visibleLocFeatures as any[]) {
+      for (const f of labelFeatures as any[]) {
         const center = f.properties?.center as [number, number] | undefined;
         if (!center) continue;
         const [lx, ly] = project(center[1], center[0]);
         const stId = String(f.properties?.stateId ?? '');
         const rawName = String(f.properties?.name ?? '');
         const matched = locLookup.get(`${stId}::${normLoc(rawName)}`) ?? locLookup.get(normLoc(rawName));
-        const labelText = `${matched?.name ?? rawName} (${matched?.count ?? 0})`;
+        const labelText = compactMode ? `${matched?.name ?? rawName}` : `${matched?.name ?? rawName} (${matched?.count ?? 0})`;
         const tw = ctx.measureText(labelText).width;
-        const bw = tw + 18;
-        const bh = 26;
-        drawRoundedRect(ctx, lx - bw / 2, ly - bh / 2, bw, bh, 7);
-        ctx.fillStyle = (matched?.count ?? 0) > 0 ? 'rgba(236,253,245,0.95)' : 'rgba(255,255,255,0.92)';
+        const bw = tw + (compactMode ? 10 : 18);
+        const bh = compactMode ? 18 : 26;
+        drawRoundedRect(ctx, lx - bw / 2, ly - bh / 2, bw, bh, compactMode ? 5 : 7);
+        ctx.fillStyle = (matched?.count ?? 0) > 0 ? 'rgba(236,253,245,0.96)' : 'rgba(255,255,255,0.93)';
         ctx.fill();
         ctx.strokeStyle = (matched?.count ?? 0) > 0 ? '#10B981' : '#94A3B8';
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 1.4;
         ctx.stroke();
-        ctx.fillStyle = (matched?.count ?? 0) > 0 ? '#065F46' : '#1E293B';
-        ctx.fillText(labelText, lx, ly + 1);
+        ctx.fillStyle = (matched?.count ?? 0) > 0 ? '#065F46' : '#0F172A';
+        ctx.fillText(labelText, lx, ly + 0.5);
       }
       ctx.restore();
     }
