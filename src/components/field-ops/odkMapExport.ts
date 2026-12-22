@@ -312,17 +312,73 @@ export async function renderHighResMapCanvas(opts: OdkMapExportOptions): Promise
     }
   }
 
-  // 4. Optional Admin-2 Locality Boundaries (189 localities)
+  // 4. Optional Admin-2 Locality Boundaries & Labels (189 localities — scoped to visible states)
   if (opts.showLocalityBoundaries || opts.visibleStates.length <= 2) {
+    const locLookup = new Map<string, { name: string; count: number; status: string }>();
+    const normLoc = (s: string) =>
+      s.toLowerCase().replace(/\b(al|el|as|ar|az|ad|an|at|ash)\b[\s-]*/g, '').replace(/[^a-z0-9]/g, '');
+    for (const st of opts.visibleStates) {
+      for (const l of st.localities) {
+        locLookup.set(`${st.stateId}::${normLoc(l.localityName)}`, { name: l.localityName, count: l.actualTotal, status: l.status });
+        locLookup.set(normLoc(l.localityName), { name: l.localityName, count: l.actualTotal, status: l.status });
+      }
+    }
+
+    const visibleLocFeatures = sudanLocalityBoundaries.features.filter((f: any) =>
+      visibleIds.has(String(f.properties?.stateId ?? '')),
+    );
+
     ctx.save();
-    for (const f of sudanLocalityBoundaries.features) {
-      traceGeometry(ctx, f.geometry as any, project);
-      ctx.strokeStyle = opts.isDarkBasemap ? 'rgba(226,232,240,0.45)' : 'rgba(71,85,105,0.45)';
-      ctx.lineWidth = 1.1;
-      ctx.setLineDash([4, 4]);
+    for (const f of visibleLocFeatures as any[]) {
+      const stId = String(f.properties?.stateId ?? '');
+      const rawName = String(f.properties?.name ?? '');
+      const matched = locLookup.get(`${stId}::${normLoc(rawName)}`) ?? locLookup.get(normLoc(rawName));
+      const hasStaff = (matched?.count ?? 0) > 0;
+
+      traceGeometry(ctx, f.geometry, project);
+      if (hasStaff) {
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.22)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = hasStaff
+        ? '#059669'
+        : opts.isDarkBasemap
+        ? 'rgba(226,232,240,0.65)'
+        : 'rgba(30,58,138,0.55)';
+      ctx.lineWidth = hasStaff ? 2.4 : opts.visibleStates.length <= 2 ? 1.8 : 1.1;
+      ctx.setLineDash(hasStaff || opts.visibleStates.length <= 2 ? [] : [4, 4]);
       ctx.stroke();
     }
     ctx.restore();
+
+    // Draw crisp Locality Name + Count labels when exporting 1-3 states (so every locality is readable!)
+    if (opts.visibleStates.length <= 3 && opts.labelStyle !== 'off') {
+      ctx.save();
+      ctx.font = '700 16px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const f of visibleLocFeatures as any[]) {
+        const center = f.properties?.center as [number, number] | undefined;
+        if (!center) continue;
+        const [lx, ly] = project(center[1], center[0]);
+        const stId = String(f.properties?.stateId ?? '');
+        const rawName = String(f.properties?.name ?? '');
+        const matched = locLookup.get(`${stId}::${normLoc(rawName)}`) ?? locLookup.get(normLoc(rawName));
+        const labelText = `${matched?.name ?? rawName} (${matched?.count ?? 0})`;
+        const tw = ctx.measureText(labelText).width;
+        const bw = tw + 18;
+        const bh = 26;
+        drawRoundedRect(ctx, lx - bw / 2, ly - bh / 2, bw, bh, 7);
+        ctx.fillStyle = (matched?.count ?? 0) > 0 ? 'rgba(236,253,245,0.95)' : 'rgba(255,255,255,0.92)';
+        ctx.fill();
+        ctx.strokeStyle = (matched?.count ?? 0) > 0 ? '#10B981' : '#94A3B8';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = (matched?.count ?? 0) > 0 ? '#065F46' : '#1E293B';
+        ctx.fillText(labelText, lx, ly + 1);
+      }
+      ctx.restore();
+    }
   }
 
   // 5. AO Command Lines

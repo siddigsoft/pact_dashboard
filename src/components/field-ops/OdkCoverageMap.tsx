@@ -338,6 +338,28 @@ function createStateLabelIcon(
   });
 }
 
+function createLocalityLabelIcon(
+  name: string,
+  count: number,
+  status: CoverageStatus | null,
+  isDarkBasemap: boolean,
+) {
+  const accent = status ? STATUS_COLORS[status] : '#64748B';
+  const bg = count > 0 ? '#ECFDF5' : isDarkBasemap ? 'rgba(15,23,42,0.85)' : 'rgba(255,255,255,0.9)';
+  const fg = count > 0 ? '#065F46' : isDarkBasemap ? '#E2E8F0' : '#334155';
+  const border = count > 0 ? '#10B981' : isDarkBasemap ? '#475569' : '#CBD5E1';
+  return L.divIcon({
+    className: 'odk-locality-label',
+    html: `<div style="display:inline-flex;align-items:center;gap:4px;padding:1.5px 6px;border-radius:6px;background:${bg};color:${fg};border:1px solid ${border};box-shadow:0 1px 4px rgba(15,23,42,0.14);font-family:system-ui,-apple-system,sans-serif;font-size:9.5px;font-weight:700;white-space:nowrap;transform:translate(-50%,-50%);cursor:pointer;">
+      <span style="width:5px;height:5px;border-radius:9999px;background:${accent};flex-shrink:0;"></span>
+      <span>${name}</span>
+      <span style="font-weight:800;opacity:0.85;">${count}</span>
+    </div>`,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0],
+  });
+}
+
 function MapController({
   command,
   points,
@@ -571,13 +593,31 @@ export function OdkCoverageMap({
 
   const localityByNormName = useMemo(() => {
     const map = new Map<string, LocalityGapRow>();
+    const byState = new Map<string, LocalityGapRow[]>();
     for (const st of states) {
+      byState.set(st.stateId, st.localities);
       for (const loc of st.localities) {
         map.set(normalizeLocalityKey(loc.localityName), loc);
+        map.set(`${st.stateId}::${normalizeLocalityKey(loc.localityName)}`, loc);
       }
     }
-    return map;
+    return { map, byState };
   }, [states]);
+
+  const matchLocalityFeature = (featureName: string, stateId?: string): LocalityGapRow | undefined => {
+    const norm = normalizeLocalityKey(featureName);
+    if (stateId) {
+      const exact = localityByNormName.map.get(`${stateId}::${norm}`);
+      if (exact) return exact;
+      const stateLocs = localityByNormName.byState.get(stateId) ?? [];
+      const partial = stateLocs.find(l => {
+        const ln = normalizeLocalityKey(l.localityName);
+        return ln.includes(norm) || norm.includes(ln);
+      });
+      if (partial) return partial;
+    }
+    return localityByNormName.map.get(norm);
+  };
 
   useEffect(() => {
     setMapHubFocus(activeHubFilter);
@@ -1284,6 +1324,21 @@ export function OdkCoverageMap({
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setShowLocalityBoundaries(v => !v)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-semibold border transition-colors ${
+              showLocalityBoundaries || cursorInfo.zoom >= 7
+                ? 'bg-[#0F2041] text-white border-[#0F2041]'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+            title="Show individual locality boundaries and names inside each state"
+            data-testid="btn-odk-map-localities"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            Localities
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setFiltersOpen(v => !v);
               if (!filtersOpen) {
@@ -1621,6 +1676,7 @@ export function OdkCoverageMap({
                     click: () => {
                       if (dropPinMode) return;
                       onSelectState(summary.stateId);
+                      setShowLocalityBoundaries(true);
                       const bounds = typeof (layer as any).getBounds === 'function' ? (layer as any).getBounds() : null;
                       if (bounds && (layer as any)._map) {
                         (layer as any)._map.fitBounds(bounds, { padding: [36, 36], maxZoom: 10, animate: true });
@@ -1747,28 +1803,41 @@ export function OdkCoverageMap({
                 );
               })}
 
-            {/* REAL Official Sudan Admin-2 Locality Boundaries (189 Localities — toggled manually or auto-shown at zoom >= 7) */}
+            {/* REAL Official Sudan Admin-2 Locality Boundaries (189 Localities — toggled via Localities button or auto-shown at zoom >= 7) */}
             {(showLocalityBoundaries || cursorInfo.zoom >= 7) && (
               <GeoJSON
-                key={`adm2-localities-${showLocalityBoundaries}-${cursorInfo.zoom >= 8}-${filteredRecords.length}-${mapHubFocus}`}
+                key={`adm2-localities-${showLocalityBoundaries}-${selectedStateId ?? 'none'}-${cursorInfo.zoom >= 8}-${filteredRecords.length}-${mapHubFocus}`}
                 data={sudanLocalityBoundaries as any}
                 style={(feature: any) => {
                   const name = String(feature?.properties?.name ?? '');
-                  const loc = localityByNormName.get(normalizeLocalityKey(name));
+                  const parentStateId = String(feature?.properties?.stateId ?? '');
+                  const isInSelectedState = selectedStateId ? parentStateId === selectedStateId : false;
+                  const isInVisibleState = visibleStateIds.has(parentStateId);
+                  if (!isInVisibleState) {
+                    return { color: 'transparent', weight: 0, fillOpacity: 0 };
+                  }
+                  const loc = matchLocalityFeature(name, parentStateId);
                   const statusColor = loc ? STATUS_COLORS[loc.status] : '#64748B';
                   const hasStaff = (loc?.actualTotal ?? 0) > 0;
                   return {
-                    color: hasStaff ? '#059669' : '#94A3B8',
-                    weight: hasStaff ? 1.8 : 0.85,
-                    opacity: 0.85,
-                    dashArray: hasStaff ? undefined : '2 3',
+                    color: hasStaff ? '#059669' : isInSelectedState ? '#1E3A8A' : '#64748B',
+                    weight: hasStaff ? 2.2 : isInSelectedState ? 1.6 : 0.9,
+                    opacity: isInSelectedState || hasStaff ? 0.95 : 0.6,
+                    dashArray: hasStaff || isInSelectedState ? undefined : '2 3',
                     fillColor: statusColor,
-                    fillOpacity: cursorInfo.zoom >= 9 ? 0.05 : hasStaff ? 0.24 : 0.06,
+                    fillOpacity: cursorInfo.zoom >= 9
+                      ? hasStaff ? 0.14 : 0.04
+                      : hasStaff
+                      ? 0.28
+                      : isInSelectedState
+                      ? 0.12
+                      : 0.04,
                   };
                 }}
                 onEachFeature={(feature: any, layer: any) => {
                   const name = String(feature?.properties?.name ?? 'Locality');
-                  const loc = localityByNormName.get(normalizeLocalityKey(name));
+                  const parentStateId = String(feature?.properties?.stateId ?? '');
+                  const loc = matchLocalityFeature(name, parentStateId);
                   layer.bindTooltip(
                     `<div style="font-family:system-ui,sans-serif;font-size:11px;line-height:1.4;">
                       <div style="font-weight:800;color:#0F2041;">${loc?.localityName ?? name}</div>
@@ -1795,6 +1864,39 @@ export function OdkCoverageMap({
                 }}
               />
             )}
+
+            {/* Locality Name & Staff Count Badges inside the Selected State (or all visible states at Z >= 8) */}
+            {(showLocalityBoundaries || cursorInfo.zoom >= 7) &&
+              labelStyle !== 'off' &&
+              sudanLocalityBoundaries.features
+                .filter((f: any) => {
+                  const stId = String(f.properties?.stateId ?? '');
+                  if (!visibleStateIds.has(stId)) return false;
+                  if (selectedStateId && stId === selectedStateId) return true;
+                  return cursorInfo.zoom >= 8;
+                })
+                .map((f: any) => {
+                  const center = f.properties?.center as [number, number] | undefined;
+                  if (!center) return null;
+                  const parentStateId = String(f.properties?.stateId ?? '');
+                  const rawName = String(f.properties?.name ?? '');
+                  const loc = matchLocalityFeature(rawName, parentStateId);
+                  const displayName = loc?.localityName ?? rawName;
+                  const count = loc?.actualTotal ?? 0;
+                  return (
+                    <Marker
+                      key={`loc-lbl-${f.properties.id}-${count}-${isDarkMap}`}
+                      position={center}
+                      icon={createLocalityLabelIcon(displayName, count, loc?.status ?? null, isDarkMap)}
+                      eventHandlers={{
+                        click: () => {
+                          if (dropPinMode || measureMode) return;
+                          if (loc && onInspectLocality) onInspectLocality(loc);
+                        },
+                      }}
+                    />
+                  );
+                })}
 
             {/* Area Office Command Lines Layer (Hub HQ -> Assigned States) */}
             {showAoLinks &&
