@@ -32,6 +32,16 @@ export interface ServerOdkChangeLogRow {
   detected_at: string;
 }
 
+export interface OdkSubmissionComparisonPair {
+  personKey: string;
+  personName: string;
+  nationalId: string | null;
+  oldSubmission: ResolvedPersonnelRecord;
+  newSubmission: ResolvedPersonnelRecord;
+  changes: OdkChangeLogItem[];
+  totalSubmissions: number;
+}
+
 export type DocumentVersionStatus = 'single' | 'latest' | 'previous';
 
 export interface DocumentVersionInfo {
@@ -99,9 +109,28 @@ function flattenRawData(obj: Record<string, unknown>, prefix = '', out: Record<s
   return out;
 }
 
+export function extractNationalId(rawData?: Record<string, unknown> | null): string | null {
+  const raw = (rawData ?? {}) as Record<string, unknown>;
+  const secB = (raw.SECTION_B ?? {}) as Record<string, unknown>;
+  const direct = secB.B04 ?? secB.b04 ?? raw.B04 ?? raw.b04 ?? raw.national_id ?? null;
+  if (direct != null && String(direct).trim().length >= 4) {
+    return String(direct).trim();
+  }
+  const meta = (raw.meta ?? {}) as Record<string, unknown>;
+  const entityMeta = (meta.entity ?? {}) as Record<string, unknown>;
+  const label = typeof entityMeta.label === 'string' ? entityMeta.label.trim() : '';
+  const dashIdx = label.indexOf(' - ');
+  if (dashIdx >= 4) {
+    const prefix = label.slice(0, dashIdx).trim();
+    if (/^[0-9A-Za-z-]+$/.test(prefix)) return prefix;
+  }
+  return null;
+}
+
 /**
  * Stable cross-record person identity key so an Entity row and all of that
- * person's New + Update submissions link together cleanly.
+ * person's New + Update submissions link together cleanly even if they change
+ * their name or phone number.
  */
 export function buildPersonIdentityKey(record: {
   external_id?: string | null;
@@ -117,6 +146,9 @@ export function buildPersonIdentityKey(record: {
     (typeof raw.entity_id === 'string' && raw.entity_id.trim()) ||
     '';
   if (entityId) return `entity:${entityId.toLowerCase()}`;
+
+  const natId = extractNationalId(raw);
+  if (natId) return `nid:${natId.toLowerCase()}`;
 
   const digits = (record.phone ?? '').replace(/\D/g, '');
   if (digits.length >= 8) return `phone:${digits.slice(-9)}`;
@@ -141,6 +173,7 @@ export function computeOdkChangeHistory(
 ): {
   changes: OdkChangeLogItem[];
   changesByPersonKey: Map<string, OdkChangeLogItem[]>;
+  comparisonPairs: OdkSubmissionComparisonPair[];
   updatedPersonCount: number;
   recent7dChangeCount: number;
   documentChangeCount: number;
@@ -154,6 +187,7 @@ export function computeOdkChangeHistory(
   }
 
   const derived: OdkChangeLogItem[] = [];
+  const comparisonPairs: OdkSubmissionComparisonPair[] = [];
 
   for (const [personKey, personSubs] of byPerson.entries()) {
     if (personSubs.length < 2) continue;
@@ -164,6 +198,7 @@ export function computeOdkChangeHistory(
       return ta - tb;
     });
 
+    const latestPairChanges: OdkChangeLogItem[] = [];
     for (let i = 1; i < ordered.length; i++) {
       const prev = ordered[i - 1];
       const curr = ordered[i];
@@ -188,7 +223,7 @@ export function computeOdkChangeHistory(
             : 'document_uploaded'
           : 'info_updated';
 
-        derived.push({
+        const item: OdkChangeLogItem = {
           id: `subdiff:${curr.external_id}:${fieldKey}`,
           recordSource: 'submission',
           recordKey: curr.external_id,
@@ -202,10 +237,30 @@ export function computeOdkChangeHistory(
           newValue: newVal,
           detectedAt: curr.timestamp ?? new Date().toISOString(),
           submissionInstanceId: curr.external_id,
-        });
+        };
+        derived.push(item);
+        if (i === ordered.length - 1) latestPairChanges.push(item);
       }
     }
+
+    const oldSub = ordered[ordered.length - 2];
+    const newSub = ordered[ordered.length - 1];
+    comparisonPairs.push({
+      personKey,
+      personName: newSub.full_name ?? oldSub.full_name ?? 'Unnamed Staff',
+      nationalId: extractNationalId(newSub.raw_data) ?? extractNationalId(oldSub.raw_data),
+      oldSubmission: oldSub,
+      newSubmission: newSub,
+      changes: latestPairChanges,
+      totalSubmissions: ordered.length,
+    });
   }
+
+  comparisonPairs.sort((a, b) => {
+    const ta = a.newSubmission.timestamp ? new Date(a.newSubmission.timestamp).getTime() : 0;
+    const tb = b.newSubmission.timestamp ? new Date(b.newSubmission.timestamp).getTime() : 0;
+    return tb - ta;
+  });
 
   // Merge server-persisted change log rows (captures direct ODK entity edits too)
   const seenSig = new Set(derived.map(d => `${d.personName.toLowerCase()}::${d.fieldKey}::${d.newValue ?? ''}`));
@@ -253,6 +308,7 @@ export function computeOdkChangeHistory(
   return {
     changes: derived,
     changesByPersonKey,
+    comparisonPairs,
     updatedPersonCount: changesByPersonKey.size,
     recent7dChangeCount,
     documentChangeCount,

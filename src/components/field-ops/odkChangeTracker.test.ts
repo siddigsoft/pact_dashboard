@@ -113,4 +113,39 @@ describe('odkChangeTracker', () => {
     expect(versions.get('d2')).toEqual({ status: 'latest', versionNumber: 2, totalVersions: 2 });
     expect(versions.get('d3')).toEqual({ status: 'single', versionNumber: 1, totalVersions: 1 });
   });
+
+  it('links Old and Updated submissions by National ID even when both name and phone change', () => {
+    const sub1 = makeSubmission({
+      id: 'n1',
+      external_id: 'uuid:old-1',
+      full_name: 'TEST TEST TEST',
+      phone: '+249911111111',
+      timestamp: '2026-12-21T02:36:04Z',
+      raw_data: {
+        meta: { entity: { label: '12345678901 - TEST TEST TEST' } },
+        SECTION_B: { B00: 'TEST TEST TEST', B04: '12345678901' },
+        SECTION_D: { D00_full: '+249911111111' },
+      },
+    });
+    const sub2 = makeSubmission({
+      id: 'n2',
+      external_id: 'uuid:new-2',
+      full_name: 'TEST TEST TEST TEST',
+      phone: '+249922222222',
+      timestamp: '2026-12-23T01:45:54Z',
+      raw_data: {
+        meta: { entity: { label: '12345678901 - TEST TEST TEST TEST' } },
+        SECTION_B: { B00: 'TEST TEST TEST TEST', B04: '12345678901' },
+        SECTION_D: { D00_full: '+249922222222' },
+      },
+    });
+
+    const history = computeOdkChangeHistory([sub1, sub2], [], true);
+    expect(history.updatedPersonCount).toBe(1);
+    expect(history.comparisonPairs).toHaveLength(1);
+    expect(history.comparisonPairs[0].nationalId).toBe('12345678901');
+    const nameDiff = history.changes.find(c => c.fieldKey === 'SECTION_B.B00');
+    expect(nameDiff?.oldValue).toBe('TEST TEST TEST');
+    expect(nameDiff?.newValue).toBe('TEST TEST TEST TEST');
+  });
 });

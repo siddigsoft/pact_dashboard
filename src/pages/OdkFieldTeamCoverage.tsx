@@ -16,6 +16,7 @@ import {
   FileText,
   FolderOpen,
   Globe2,
+  History,
   Loader2,
   MapPin,
   Radio,
@@ -66,6 +67,7 @@ import { OdkTargetManagerDialog } from '@/components/field-ops/OdkTargetManagerD
 import { OdkSyncSettingsDialog } from '@/components/field-ops/OdkSyncSettingsDialog';
 import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetConfigDialog';
 import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
+import { OdkUpdatesPanel } from '@/components/field-ops/OdkUpdatesPanel';
 import {
   computeOdkChangeHistory,
   getChangesForRecord,
@@ -89,7 +91,7 @@ import {
   exportReadinessTabPdf,
 } from '@/components/field-ops/odkTabExports';
 
-type SubView = 'overview' | 'analytics' | 'readiness' | 'matrix' | 'roster' | 'submissions' | 'documents';
+type SubView = 'overview' | 'analytics' | 'readiness' | 'matrix' | 'roster' | 'submissions' | 'updates' | 'documents';
 
 const STATUS_BADGE: Record<CoverageStatus, { label: string; cls: string }> = {
   covered: { label: 'Covered', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -532,6 +534,7 @@ function OdkDashboardInner({
     matrix: 'Hub & State Matrix',
     roster: 'Personnel',
     submissions: 'Submissions',
+    updates: 'Updates (Old vs New)',
     documents: 'Documents',
   };
 
@@ -997,6 +1000,7 @@ function OdkDashboardInner({
               { id: 'matrix' as const, label: 'Hub & State Matrix', icon: BarChart3 },
               { id: 'roster' as const, label: `Personnel (${scopedAnalysis.resolvedRecords.length})`, icon: Users },
               { id: 'submissions' as const, label: `Submissions (${crossFilteredSubmissions.length})`, icon: FileText },
+              { id: 'updates' as const, label: `Updates (${changeHistory.comparisonPairs.length})`, icon: History },
               ...(canAccessDocuments
                 ? [{ id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen }]
                 : []),
@@ -1559,6 +1563,15 @@ function OdkDashboardInner({
           </div>
           </div>
         </div>
+      )}
+
+      {/* VIEW 6B: Dedicated Updates (Old Data vs Updated Data) Tab */}
+      {subView === 'updates' && (
+        <OdkUpdatesPanel
+          changes={changeHistory.changes}
+          comparisonPairs={changeHistory.comparisonPairs}
+          canAccessDocuments={canAccessDocuments}
+        />
       )}
 
       {/* VIEW 7: Uploaded Form Documents & Media (Admin / Super Admin only) */}
