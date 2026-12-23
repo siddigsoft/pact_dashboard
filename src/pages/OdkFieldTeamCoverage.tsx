@@ -99,7 +99,7 @@ function isMissingTableError(err: unknown): boolean {
 
 export default function OdkFieldTeamCoverage({ publicMode = false }: { publicMode?: boolean } = {}) {
   if (publicMode) {
-    return <OdkDashboardInner publicMode canManage={false} />;
+    return <OdkDashboardInner publicMode canManage={false} canAccessDocuments={false} />;
   }
   return <OdkDashboardAuthed />;
 }
@@ -108,13 +108,23 @@ function OdkDashboardAuthed() {
   const { currentUser } = useUser();
   const { isSuperAdmin } = useSuperAdmin();
   const normalizedRole = (currentUser?.role ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  const normalizedMultiRoles = (currentUser?.roles ?? []).map(r => String(r).toLowerCase().replace(/[^a-z]/g, ''));
+  const allNormalizedRoles = new Set([normalizedRole, ...normalizedMultiRoles].filter(Boolean));
   const canManage =
     isSuperAdmin ||
-    ['superadmin', 'admin', 'ict', 'fom', 'fieldoperationmanager', 'fieldoperationmanagerfom', 'seniormanagement', 'countrydirector'].includes(normalizedRole);
+    ['superadmin', 'admin', 'ict', 'fom', 'fieldoperationmanager', 'fieldoperationmanagerfom', 'seniormanagement', 'countrydirector'].some(r =>
+      allNormalizedRoles.has(r),
+    );
+  const canAccessDocuments = isSuperAdmin || allNormalizedRoles.has('superadmin') || allNormalizedRoles.has('admin');
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto">
-      <OdkDashboardInner publicMode={false} canManage={canManage} userId={currentUser?.id} />
+      <OdkDashboardInner
+        publicMode={false}
+        canManage={canManage}
+        canAccessDocuments={canAccessDocuments}
+        userId={currentUser?.id}
+      />
     </div>
   );
 }
@@ -122,16 +132,24 @@ function OdkDashboardAuthed() {
 function OdkDashboardInner({
   publicMode,
   canManage,
+  canAccessDocuments,
   userId,
 }: {
   publicMode: boolean;
   canManage: boolean;
+  canAccessDocuments: boolean;
   userId?: string;
 }) {
   const { toast } = useToast();
   const qc = useQueryClient();
 
   const [subView, setSubView] = useState<SubView>('overview');
+
+  useEffect(() => {
+    if (!canAccessDocuments && subView === 'documents') {
+      setSubView('overview');
+    }
+  }, [canAccessDocuments, subView]);
   const [hubFilter, setHubFilter] = useState('__all__');
   const [stateFilter, setStateFilter] = useState('__all__');
   const [statusFilter, setStatusFilter] = useState<'__all__' | CoverageStatus>('__all__');
@@ -507,7 +525,7 @@ function OdkDashboardInner({
         await exportMatrixTabExcel(filteredHubs, exportScopeLabel);
       } else if (subView === 'roster' || subView === 'submissions') {
         await exportDirectoryTabExcel(filteredDirectory, bi, subView, publicMode);
-      } else if (subView === 'documents') {
+      } else if (subView === 'documents' && canAccessDocuments) {
         await exportDocumentsTabExcel(extractSubmissionDocuments(crossFilteredSubmissions), exportScopeLabel);
       }
     } catch (e) {
@@ -529,7 +547,7 @@ function OdkDashboardInner({
       exportMatrixTabPdf(filteredHubs, exportScopeLabel);
     } else if (subView === 'roster' || subView === 'submissions') {
       exportDirectoryTabPdf(filteredDirectory, bi, subView, exportScopeLabel);
-    } else if (subView === 'documents') {
+    } else if (subView === 'documents' && canAccessDocuments) {
       exportDocumentsTabPdf(extractSubmissionDocuments(crossFilteredSubmissions), exportScopeLabel);
     }
   };
@@ -944,7 +962,9 @@ function OdkDashboardInner({
               { id: 'matrix' as const, label: 'Hub & State Matrix', icon: BarChart3 },
               { id: 'roster' as const, label: `Personnel (${scopedAnalysis.resolvedRecords.length})`, icon: Users },
               { id: 'submissions' as const, label: `Submissions (${crossFilteredSubmissions.length})`, icon: FileText },
-              { id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen },
+              ...(canAccessDocuments
+                ? [{ id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen }]
+                : []),
             ].map(t => {
               const Icon = t.icon;
               const active = subView === t.id;
@@ -1445,8 +1465,8 @@ function OdkDashboardInner({
         </div>
       )}
 
-      {/* VIEW 7: Uploaded Form Documents & Media */}
-      {subView === 'documents' && (
+      {/* VIEW 7: Uploaded Form Documents & Media (Admin / Super Admin only) */}
+      {subView === 'documents' && canAccessDocuments && (
         <OdkDocumentsPanel
           configSlug={config?.slug ?? 'field_team_2027'}
           submissions={crossFilteredSubmissions}
@@ -1461,6 +1481,7 @@ function OdkDashboardInner({
           bi={globalBi}
           configSlug={config?.slug ?? 'field_team_2027'}
           publicMode={publicMode}
+          canAccessDocuments={canAccessDocuments}
           onClose={() => setSelectedLocality(null)}
           onInspectRecord={r => setSelectedRecord(r)}
         />
@@ -1474,6 +1495,7 @@ function OdkDashboardInner({
           bi={globalBi}
           configSlug={config?.slug ?? 'field_team_2027'}
           canManage={canManage}
+          canAccessDocuments={canAccessDocuments}
           publicMode={publicMode}
           onReviewUpdated={invalidateAll}
           onClose={() => setSelectedRecord(null)}

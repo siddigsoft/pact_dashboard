@@ -196,6 +196,7 @@ export function OdkLocalityDetailModal({
   bi,
   configSlug,
   publicMode,
+  canAccessDocuments = false,
   onClose,
   onInspectRecord,
 }: {
@@ -204,6 +205,7 @@ export function OdkLocalityDetailModal({
   bi: OdkBiAnalytics;
   configSlug: string;
   publicMode: boolean;
+  canAccessDocuments?: boolean;
   onClose: () => void;
   onInspectRecord: (rec: ResolvedPersonnelRecord) => void;
 }) {
@@ -227,6 +229,7 @@ export function OdkLocalityDetailModal({
   );
 
   const openQuickDoc = async (doc: OdkSubmissionDocument & { formatted: ReturnType<typeof formatOdkFieldName> }) => {
+    if (!canAccessDocuments) return;
     const existing = getCachedOdkAttachment(doc.id);
     setQuickPreview({ doc, asset: existing });
     if (!existing) {
@@ -368,8 +371,8 @@ export function OdkLocalityDetailModal({
             ) : (
               filteredRecords.map(r => {
                 const readiness = bi.readiness.byRecordId.get(r.id);
-                const docs = findLinkedSubmissionDocs(r, submissions);
-                const photoDoc = findProfilePhotoDoc(docs);
+                const docs = canAccessDocuments ? findLinkedSubmissionDocs(r, submissions) : [];
+                const photoDoc = canAccessDocuments ? findProfilePhotoDoc(docs) : null;
                 const cleanRole = cleanDisplayMeta(r.role);
                 const cleanGender = cleanDisplayMeta(r.gender);
                 const cleanPhone = !publicMode ? cleanDisplayMeta(r.phone) : null;
@@ -539,6 +542,7 @@ export function OdkRecordInspectorModal({
   bi,
   configSlug,
   canManage = false,
+  canAccessDocuments = false,
   publicMode = false,
   onReviewUpdated,
   onClose,
@@ -548,6 +552,7 @@ export function OdkRecordInspectorModal({
   bi: OdkBiAnalytics;
   configSlug: string;
   canManage?: boolean;
+  canAccessDocuments?: boolean;
   publicMode?: boolean;
   onReviewUpdated?: () => void;
   onClose: () => void;
@@ -557,8 +562,11 @@ export function OdkRecordInspectorModal({
   const [reviewSaving, setReviewSaving] = useState<string | null>(null);
   const [localReviewState, setLocalReviewState] = useState<string | null>(record.review_state ?? null);
 
-  const docs = useMemo(() => findLinkedSubmissionDocs(record, submissions), [record, submissions]);
-  const photoDoc = useMemo(() => findProfilePhotoDoc(docs), [docs]);
+  const docs = useMemo(
+    () => (canAccessDocuments ? findLinkedSubmissionDocs(record, submissions) : []),
+    [record, submissions, canAccessDocuments],
+  );
+  const photoDoc = useMemo(() => (canAccessDocuments ? findProfilePhotoDoc(docs) : null), [docs, canAccessDocuments]);
   const readiness = bi.readiness.byRecordId.get(record.id);
   const sections = useMemo(() => flattenOdkRecordForDisplay(record.raw_data), [record.raw_data]);
 
@@ -600,6 +608,7 @@ export function OdkRecordInspectorModal({
   };
 
   const openQuickDoc = async (doc: OdkSubmissionDocument & { formatted: ReturnType<typeof formatOdkFieldName> }) => {
+    if (!canAccessDocuments) return;
     const existing = getCachedOdkAttachment(doc.id);
     setQuickPreview({ doc, asset: existing });
     if (!existing) {

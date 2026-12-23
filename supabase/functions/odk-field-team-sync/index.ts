@@ -196,16 +196,38 @@ serve(async (req: Request) => {
   const action = body.action ?? 'sync';
   const configSlug = body.configSlug ?? 'field_team_2027';
   const isCron = Boolean(cronSecret && req.headers.get('x-cron-secret') === cronSecret);
-  const isReadOnlyAttachmentAction = action === 'list_attachments' || action === 'download_attachment';
+  const isAttachmentAction = action === 'list_attachments' || action === 'download_attachment';
 
   let callerUserId: string | null = null;
-  if (!isCron && !isReadOnlyAttachmentAction) {
+  if (!isCron) {
     const authHeader = req.headers.get('Authorization') ?? '';
     const jwt = authHeader.replace(/^Bearer\s+/i, '');
     if (!jwt) return jsonResponse({ error: 'Authentication required.' }, 401);
     const { data: userData, error: userErr } = await adminClient.auth.getUser(jwt);
     if (userErr || !userData?.user) return jsonResponse({ error: 'Invalid user session.' }, 401);
     callerUserId = userData.user.id;
+  }
+
+  // Enforce Admin / Super Admin access for ODK document & media attachment actions
+  if (isAttachmentAction) {
+    if (!callerUserId) {
+      return jsonResponse({ error: 'Admin or Super Admin authentication is required to access ODK documents.' }, 401);
+    }
+    const [saRes, profRes, rolesRes] = await Promise.all([
+      adminClient.from('super_admins').select('id').eq('user_id', callerUserId).eq('is_active', true).maybeSingle(),
+      adminClient.from('profiles').select('role').eq('id', callerUserId).maybeSingle(),
+      adminClient.from('user_roles').select('role').eq('user_id', callerUserId),
+    ]);
+    const normalizeRole = (r: unknown) => String(r ?? '').toLowerCase().replace(/[^a-z]/g, '');
+    const roleSet = new Set<string>();
+    if (profRes.data?.role) roleSet.add(normalizeRole(profRes.data.role));
+    for (const row of rolesRes.data ?? []) {
+      if ((row as any)?.role) roleSet.add(normalizeRole((row as any).role));
+    }
+    const isAllowedAdmin = Boolean(saRes.data?.id) || roleSet.has('superadmin') || roleSet.has('admin');
+    if (!isAllowedAdmin) {
+      return jsonResponse({ error: 'Access restricted: Admin or Super Admin role required to view ODK documents.' }, 403);
+    }
   }
 
   const { data: config, error: cfgErr } = await adminClient
