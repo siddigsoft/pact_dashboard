@@ -401,19 +401,64 @@ serve(async (req: Request) => {
         if (!config.sync_entities || !entityListName) return;
         try {
           const entitiesUrl = `${baseUrl}/v1/projects/${projectId}/datasets/${encodeURIComponent(entityListName)}.svc/Entities?$top=500`;
-          const rawEntities = await fetchAllOdataPages(entitiesUrl, token!);
+          const [rawEntities, prevEntitiesRes] = await Promise.all([
+            fetchAllOdataPages(entitiesUrl, token!),
+            adminClient
+              .from('odk_field_team_entities')
+              .select('entity_uuid, full_name, raw_data')
+              .eq('config_id', config.id)
+              .limit(5000),
+          ]);
+          const prevByUuid = new Map<string, { full_name: string | null; flat: Record<string, string> }>();
+          for (const prevRow of (prevEntitiesRes.data ?? []) as Array<{ entity_uuid: string; full_name: string | null; raw_data: Record<string, unknown> }>) {
+            prevByUuid.set(prevRow.entity_uuid, {
+              full_name: prevRow.full_name,
+              flat: flattenRecord(prevRow.raw_data ?? {}),
+            });
+          }
+
           const nowIso = new Date().toISOString();
+          const ignoredKeysRe = /^(__|meta\.|instanceid$|instancename$|formhub\.|start$|end$|today$|deviceid$|note_)/i;
+          const mediaExtRe = /\.(jpg|jpeg|png|webp|gif|heic|pdf|doc|docx|xls|xlsx|csv)$/i;
+          const docKeyRe = /(section_k\.|section_m\.m0[01]|section_n\.|photo|signature|id_front|id_back|passport|contract)/i;
+          const changeLogRows: Array<Record<string, unknown>> = [];
+
           const mappedEntities = rawEntities
             .map(row => {
               const sys = (row.__system ?? {}) as Record<string, unknown>;
               const flat = flattenRecord(row);
               const entityUuid = String(row.__id ?? sys.uuid ?? '');
               if (!entityUuid) return null;
+              const resolvedFullName = pickField(flat, fieldMapping.full_name, FALLBACK_KEYS.full_name) ?? (row.label != null ? String(row.label) : null);
+
+              // Compare against previously synced entity to log exact Old -> New field/document updates
+              const prev = prevByUuid.get(entityUuid);
+              if (prev) {
+                for (const [k, newVal] of Object.entries(flat)) {
+                  if (ignoredKeysRe.test(k) || !newVal) continue;
+                  const oldVal = prev.flat[k] ?? null;
+                  if (oldVal === newVal) continue;
+                  const isDoc = docKeyRe.test(k) || mediaExtRe.test(newVal) || (oldVal ? mediaExtRe.test(oldVal) : false);
+                  changeLogRows.push({
+                    config_id: config.id,
+                    record_source: 'entity',
+                    record_key: entityUuid,
+                    person_name: resolvedFullName ?? prev.full_name,
+                    field_key: k,
+                    field_label: k.split('.').pop() ?? k,
+                    change_type: isDoc ? (oldVal ? 'document_replaced' : 'document_uploaded') : 'info_updated',
+                    old_value: oldVal,
+                    new_value: newVal,
+                    detected_at: sys.updatedAt ? String(sys.updatedAt) : nowIso,
+                  });
+                }
+              }
+
               return {
                 config_id: config.id,
                 entity_uuid: entityUuid,
                 label: row.label != null ? String(row.label) : null,
-                full_name: pickField(flat, fieldMapping.full_name, FALLBACK_KEYS.full_name) ?? (row.label != null ? String(row.label) : null),
+                full_name: resolvedFullName,
                 hub_raw: pickField(flat, fieldMapping.hub, FALLBACK_KEYS.hub),
                 state_raw: pickField(flat, fieldMapping.state, FALLBACK_KEYS.state),
                 locality_raw: pickField(flat, fieldMapping.locality, FALLBACK_KEYS.locality),
@@ -437,6 +482,18 @@ serve(async (req: Request) => {
               .upsert(batch, { onConflict: 'config_id,entity_uuid' });
             if (upErr) throw upErr;
           }
+
+          // Best-effort insert into odk_field_team_change_log (safe if migration not yet applied)
+          if (changeLogRows.length > 0) {
+            try {
+              for (let i = 0; i < changeLogRows.length; i += 200) {
+                await adminClient.from('odk_field_team_change_log').insert(changeLogRows.slice(i, i + 200));
+              }
+            } catch {
+              // Table may not be migrated yet; never block sync
+            }
+          }
+
           entitiesSynced = mappedEntities.length;
         } catch (e) {
           warnings.push(`Entity List sync warning: ${(e as Error).message}`);

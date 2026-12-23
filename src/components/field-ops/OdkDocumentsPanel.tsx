@@ -25,6 +25,7 @@ import {
   type ResolvedPersonnelRecord,
 } from './odkFieldTeamUtils';
 import { formatOdkFieldName } from './odkFormFieldLabels';
+import { computeDocumentVersions } from './odkChangeTracker';
 import {
   fetchOdkAttachmentCached,
   formatAttachmentBytes,
@@ -50,6 +51,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
   const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | 'image' | 'pdf' | 'document'>('all');
+  const [versionFilter, setVersionFilter] = useState<'all' | 'latest' | 'updated'>('all');
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [cacheVersion, setCacheVersion] = useState(0);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
@@ -57,23 +59,33 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
   const [rotation, setRotation] = useState(0);
 
   const docs = useMemo(() => {
-    return extractSubmissionDocuments(submissions).map(doc => ({
+    const raw = extractSubmissionDocuments(submissions);
+    const versions = computeDocumentVersions(raw);
+    return raw.map(doc => ({
       ...doc,
       formatted: formatOdkFieldName(doc.fieldName),
+      versionInfo: versions.get(doc.id) ?? { status: 'single' as const, versionNumber: 1, totalVersions: 1 },
     }));
   }, [submissions]);
+
+  const updatedDocsCount = useMemo(
+    () => docs.filter(d => d.versionInfo.status === 'latest').length,
+    [docs],
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return docs.filter(d => {
       if (kindFilter !== 'all' && d.kind !== kindFilter) return false;
+      if (versionFilter === 'latest' && d.versionInfo.status === 'previous') return false;
+      if (versionFilter === 'updated' && d.versionInfo.status !== 'latest') return false;
       if (q) {
         const hay = `${d.formatted.fieldLabel} ${d.formatted.sectionLabel} ${d.formatted.shortTag} ${d.filename} ${d.record.full_name ?? ''} ${d.record.resolvedStateName} ${d.record.resolvedLocalityName} ${d.record.resolvedHubName}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [docs, kindFilter, search]);
+  }, [docs, kindFilter, versionFilter, search]);
 
   const loadAttachment = useCallback(
     async (doc: OdkSubmissionDocument, silent = false): Promise<CachedOdkAttachment | null> => {
@@ -207,14 +219,34 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
             </button>
           ))}
         </div>
-        <div className="relative min-w-[230px]">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <Input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search ID, signature, person, state…"
-            className="pl-8 h-8 text-xs"
-          />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+            {([
+              { id: 'all', label: 'All Versions' },
+              { id: 'latest', label: 'Latest Only' },
+              { id: 'updated', label: `Updated (${updatedDocsCount})` },
+            ] as const).map(vf => (
+              <button
+                key={vf.id}
+                type="button"
+                onClick={() => setVersionFilter(vf.id)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  versionFilter === vf.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {vf.label}
+              </button>
+            ))}
+          </div>
+          <div className="relative min-w-[230px]">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search ID, signature, person, state…"
+              className="pl-8 h-8 text-xs"
+            />
+          </div>
         </div>
       </div>
 
@@ -279,6 +311,18 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
                   <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#0F2041]/85 text-white backdrop-blur-sm shadow-sm">
                     {doc.formatted.shortTag}
                   </span>
+
+                  {/* Document Version Badge (Latest vs Previous when staff uploaded replacement files) */}
+                  {doc.versionInfo.status === 'latest' && (
+                    <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white shadow-sm">
+                      Latest · v{doc.versionInfo.versionNumber}
+                    </span>
+                  )}
+                  {doc.versionInfo.status === 'previous' && (
+                    <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/95 text-slate-950 shadow-sm">
+                      Previous · v{doc.versionInfo.versionNumber}
+                    </span>
+                  )}
 
                   {cached && (
                     <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded-md text-[10px] font-medium bg-black/60 text-white">

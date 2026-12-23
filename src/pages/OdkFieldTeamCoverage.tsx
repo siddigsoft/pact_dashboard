@@ -24,6 +24,7 @@ import {
   Settings2,
   Share2,
   ShieldCheck,
+  Sparkles,
   Target,
   TrendingUp,
   Users,
@@ -65,6 +66,11 @@ import { OdkTargetManagerDialog } from '@/components/field-ops/OdkTargetManagerD
 import { OdkSyncSettingsDialog } from '@/components/field-ops/OdkSyncSettingsDialog';
 import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetConfigDialog';
 import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
+import {
+  computeOdkChangeHistory,
+  getChangesForRecord,
+  type ServerOdkChangeLogRow,
+} from '@/components/field-ops/odkChangeTracker';
 import { AoLeaderboardStrip, OdkExecutiveAnalyticsPanel } from '@/components/field-ops/OdkExecutiveAnalyticsPanel';
 import { OdkReadinessQualityPanel } from '@/components/field-ops/OdkReadinessQualityPanel';
 import { OdkLocalityDetailModal, OdkRecordInspectorModal } from '@/components/field-ops/OdkLocalityDetailModal';
@@ -296,12 +302,33 @@ function OdkDashboardInner({
     staleTime: 20_000,
   });
 
+  const changeLogsQuery = useQuery<ServerOdkChangeLogRow[]>({
+    queryKey: ['odk-field-team-change-log', config?.id],
+    enabled: !!config?.id && !migrationPending,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('odk_field_team_change_log' as any)
+        .select('id, record_source, record_key, person_name, field_key, field_label, change_type, old_value, new_value, detected_at')
+        .eq('config_id', config!.id)
+        .order('detected_at', { ascending: false })
+        .limit(500);
+      if (error) {
+        if (isMissingTableError(error)) return [];
+        throw error;
+      }
+      return (data ?? []) as unknown as ServerOdkChangeLogRow[];
+    },
+    staleTime: 20_000,
+    retry: false,
+  });
+
   const invalidateAll = () => {
     void qc.invalidateQueries({ queryKey: ['odk-sync-config'] });
     void qc.invalidateQueries({ queryKey: ['odk-field-team-entities'] });
     void qc.invalidateQueries({ queryKey: ['odk-field-team-submissions'] });
     void qc.invalidateQueries({ queryKey: ['odk-field-team-targets'] });
     void qc.invalidateQueries({ queryKey: ['odk-sync-runs'] });
+    void qc.invalidateQueries({ queryKey: ['odk-field-team-change-log'] });
   };
 
   useEffect(() => {
@@ -313,6 +340,9 @@ function OdkDashboardInner({
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'odk_field_team_submissions' }, () => {
         void qc.invalidateQueries({ queryKey: ['odk-field-team-submissions'] });
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'odk_field_team_change_log' }, () => {
+        void qc.invalidateQueries({ queryKey: ['odk-field-team-change-log'] });
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'odk_sync_configs' }, () => {
         void qc.invalidateQueries({ queryKey: ['odk-sync-config'] });
@@ -390,6 +420,11 @@ function OdkDashboardInner({
   const documentCount = useMemo(
     () => extractSubmissionDocuments(crossFilteredSubmissions).length,
     [crossFilteredSubmissions],
+  );
+
+  const changeHistory = useMemo(
+    () => computeOdkChangeHistory(submissionAnalysis.resolvedRecords, changeLogsQuery.data ?? [], canAccessDocuments),
+    [submissionAnalysis.resolvedRecords, changeLogsQuery.data, canAccessDocuments],
   );
 
   const hasActiveFilters =
@@ -1400,7 +1435,48 @@ function OdkDashboardInner({
 
       {/* VIEW 5 & 6: Personnel Roster / Live Submissions Table */}
       {(subView === 'roster' || subView === 'submissions') && (
-        <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+        <div className="space-y-3">
+          {changeHistory.changes.length > 0 && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-indigo-950">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                    Recent Form &amp; Document Updates Detected
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                    {changeHistory.updatedPersonCount} staff updated · {changeHistory.changes.length} field change{changeHistory.changes.length === 1 ? '' : 's'}
+                  </span>
+                  {canAccessDocuments && changeHistory.documentChangeCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                      {changeHistory.documentChangeCount} document update{changeHistory.documentChangeCount === 1 ? '' : 's'}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] text-indigo-700">Click View on any row to see full Old → New history</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {changeHistory.changes.slice(0, 6).map(ch => (
+                  <span
+                    key={ch.id}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-white border border-indigo-200/80 text-[11px] text-slate-700 shadow-2xs"
+                  >
+                    <strong className="text-slate-900">{ch.personName}:</strong>
+                    <span>{ch.fieldLabel}</span>
+                    {ch.changeType === 'info_updated' && ch.newValue ? (
+                      <span className="text-teal-700 font-semibold max-w-[130px] truncate">→ {ch.newValue}</span>
+                    ) : (
+                      <span className="text-emerald-700 font-semibold">
+                        ({ch.changeType === 'document_replaced' ? 'doc replaced' : 'new doc'})
+                      </span>
+                    )}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm">
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
@@ -1427,9 +1503,28 @@ function OdkDashboardInner({
                 ) : (
                   filteredDirectory.slice(0, 300).map(rec => {
                     const readiness = bi.readiness.byRecordId.get(rec.id);
+                    const recChanges = getChangesForRecord(rec, changeHistory.changes, changeHistory.changesByPersonKey);
+                    const hasDocUpdate = canAccessDocuments && recChanges.some(c => c.changeType === 'document_replaced' || c.changeType === 'document_uploaded');
                     return (
                       <tr key={rec.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5 font-semibold text-slate-800">{rec.full_name ?? '—'}</td>
+                        <td className="px-4 py-2.5 font-semibold text-slate-800">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{rec.full_name ?? '—'}</span>
+                            {recChanges.length > 0 && (
+                              <span
+                                className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200"
+                                title={recChanges.slice(0, 5).map(c => `${c.fieldLabel}: ${c.oldValue ?? '—'} → ${c.newValue ?? '—'}`).join('\n')}
+                              >
+                                Updated · {recChanges.length}
+                              </span>
+                            )}
+                            {hasDocUpdate && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                Doc Updated
+                              </span>
+                            )}
+                          </div>
+                        </td>
                         <td className="px-3 py-2.5 text-slate-600">{rec.resolvedHubName}</td>
                         <td className="px-3 py-2.5 text-slate-700">{rec.resolvedStateName}</td>
                         <td className="px-3 py-2.5 text-slate-700">{rec.resolvedLocalityName}</td>
@@ -1461,6 +1556,7 @@ function OdkDashboardInner({
                 )}
               </tbody>
             </table>
+          </div>
           </div>
         </div>
       )}
@@ -1497,6 +1593,7 @@ function OdkDashboardInner({
           canManage={canManage}
           canAccessDocuments={canAccessDocuments}
           publicMode={publicMode}
+          changes={getChangesForRecord(selectedRecord, changeHistory.changes, changeHistory.changesByPersonKey)}
           onReviewUpdated={invalidateAll}
           onClose={() => setSelectedRecord(null)}
         />

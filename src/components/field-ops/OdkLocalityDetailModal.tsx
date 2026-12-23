@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowRight,
   Award,
   Check,
   Copy,
@@ -7,6 +8,7 @@ import {
   Eye,
   FileImage,
   FileSpreadsheet,
+  History,
   Languages,
   Loader2,
   Mail,
@@ -36,6 +38,7 @@ import {
   type CachedOdkAttachment,
 } from './odkAttachmentCache';
 import { exportDirectoryTabExcel, exportDirectoryTabPdf } from './odkTabExports';
+import type { OdkChangeLogItem } from './odkChangeTracker';
 
 const NOISE_VALUES = new Set(['no', 'yes', 'none', 'n/a', 'na', 'null', 'undefined', '-', '—', 'ok']);
 
@@ -544,6 +547,7 @@ export function OdkRecordInspectorModal({
   canManage = false,
   canAccessDocuments = false,
   publicMode = false,
+  changes = [],
   onReviewUpdated,
   onClose,
 }: {
@@ -554,6 +558,7 @@ export function OdkRecordInspectorModal({
   canManage?: boolean;
   canAccessDocuments?: boolean;
   publicMode?: boolean;
+  changes?: OdkChangeLogItem[];
   onReviewUpdated?: () => void;
   onClose: () => void;
 }) {
@@ -706,6 +711,64 @@ export function OdkRecordInspectorModal({
               )}
             </DialogHeader>
           </div>
+
+          {/* Field & Document Change History (Old -> New) */}
+          {changes.length > 0 && (
+            <div className="border border-indigo-200 rounded-lg overflow-hidden bg-indigo-50/30">
+              <div className="bg-indigo-50 px-3 py-2 border-b border-indigo-200 flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-indigo-900">
+                  <History className="w-3.5 h-3.5 text-indigo-600" />
+                  Tracked Updates &amp; Document Changes ({changes.length})
+                </span>
+                <span className="text-[10px] font-medium text-indigo-700">Newest first</span>
+              </div>
+              <div className="divide-y divide-indigo-100 max-h-56 overflow-y-auto text-xs bg-white">
+                {changes.slice(0, 25).map(ch => {
+                  const isDocChange = ch.changeType === 'document_replaced' || ch.changeType === 'document_uploaded';
+                  return (
+                    <div key={ch.id} className="px-3 py-2 flex flex-col gap-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-slate-800 truncate">{ch.fieldLabel}</span>
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full shrink-0 ${
+                              ch.changeType === 'document_replaced'
+                                ? 'bg-amber-100 text-amber-800'
+                                : ch.changeType === 'document_uploaded'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-indigo-100 text-indigo-800'
+                            }`}
+                          >
+                            {ch.changeType === 'document_replaced'
+                              ? 'Doc Replaced'
+                              : ch.changeType === 'document_uploaded'
+                              ? 'New Doc'
+                              : 'Updated'}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-slate-400 shrink-0">
+                          {new Date(ch.detectedAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {ch.oldValue ? (
+                          <span className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 line-through max-w-[45%] truncate" title={ch.oldValue}>
+                            {isDocChange ? 'Previous file' : ch.oldValue}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400 italic">Empty</span>
+                        )}
+                        <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 font-semibold max-w-[48%] truncate" title={ch.newValue ?? ''}>
+                          {isDocChange ? 'New upload synced' : ch.newValue ?? '—'}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-3">
             {sections.map(section => (
