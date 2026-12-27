@@ -147,3 +147,17 @@ mtime_ms = 1789718512713
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/ad2ebed6-f75a-43f6-8c32-fe0d9f99c662/69eb6193-60cb-4516-aab6-b8412665e470"
 storage_version_token = "1789718531641632"
 content_type = "text/markdown"
+
+[[outputs]]
+id = "8nby9qaGy1pW0avb6bvFy"
+uri = "file://docs/PACT_CRM_BD_Pipeline_Review.docx"
+type = "word_document"
+title = "CRM and BD Pipeline: Full Review"
+description = "Flows, connections, rules, build order and decisions to approve before building"
+logical_id = "b1805dc3-23c2-4f92-b3db-2a1da3942f7f"
+content_hash = "sha256:ca1c01bf232934c62f4c34ea0f32da77f85080ab1440e4eb518b9f4c986bb517"
+size = 14861
+mtime_ms = 1798415721575
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/b1805dc3-23c2-4f92-b3db-2a1da3942f7f/907403fa-ecef-450f-a9bb-e5cdfafd002b"
+storage_version_token = "1798415727201261"
+content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
