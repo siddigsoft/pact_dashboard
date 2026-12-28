@@ -25,7 +25,7 @@ import {
   type ResolvedPersonnelRecord,
 } from './odkFieldTeamUtils';
 import { formatOdkFieldName } from './odkFormFieldLabels';
-import { computeDocumentVersions } from './odkChangeTracker';
+import { buildPersonIdentityKey, computeDocumentVersions, extractNationalId } from './odkChangeTracker';
 import {
   fetchOdkAttachmentCached,
   formatAttachmentBytes,
@@ -63,6 +63,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
     const versions = computeDocumentVersions(raw);
     return raw.map(doc => ({
       ...doc,
+      nationalId: extractNationalId(doc.record.raw_data),
       formatted: formatOdkFieldName(doc.fieldName),
       versionInfo: versions.get(doc.id) ?? { status: 'single' as const, versionNumber: 1, totalVersions: 1 },
     }));
@@ -73,19 +74,44 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
     [docs],
   );
 
-  const filtered = useMemo(() => {
+  const matching = useMemo(() => {
     const q = search.trim().toLowerCase();
     return docs.filter(d => {
       if (kindFilter !== 'all' && d.kind !== kindFilter) return false;
       if (versionFilter === 'latest' && d.versionInfo.status === 'previous') return false;
       if (versionFilter === 'updated' && d.versionInfo.status !== 'latest') return false;
       if (q) {
-        const hay = `${d.formatted.fieldLabel} ${d.formatted.sectionLabel} ${d.formatted.shortTag} ${d.filename} ${d.record.full_name ?? ''} ${d.record.resolvedStateName} ${d.record.resolvedLocalityName} ${d.record.resolvedHubName}`.toLowerCase();
+        const hay = `${d.formatted.fieldLabel} ${d.formatted.sectionLabel} ${d.formatted.shortTag} ${d.filename} ${d.record.full_name ?? ''} ${d.record.resolvedStateName} ${d.record.resolvedLocalityName} ${d.record.resolvedHubName} ${d.nationalId ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
   }, [docs, kindFilter, versionFilter, search]);
+
+  // One group per person (by National ID), most recently active first
+  const groups = useMemo(() => {
+    const byPerson = new Map<string, typeof matching>();
+    for (const doc of matching) {
+      const key = doc.nationalId ?? buildPersonIdentityKey(doc.record);
+      byPerson.set(key, [...(byPerson.get(key) ?? []), doc]);
+    }
+    const time = (d: (typeof matching)[number]) => new Date(d.record.timestamp ?? 0).getTime();
+    return [...byPerson.entries()]
+      .map(([key, list]) => {
+        const newestFirst = [...list].sort((a, b) => time(b) - time(a));
+        return {
+          key,
+          nationalId: list[0].nationalId,
+          person: (newestFirst.find(d => d.record.full_name) ?? newestFirst[0]).record,
+          latest: time(newestFirst[0]),
+          docs: [...list].sort((a, b) => a.fieldName.localeCompare(b.fieldName, undefined, { numeric: true }) || time(b) - time(a)),
+        };
+      })
+      .sort((a, b) => b.latest - a.latest);
+  }, [matching]);
+
+  // Same order as on screen, so preview arrows stay within a person first
+  const filtered = useMemo(() => groups.flatMap(g => g.docs), [groups]);
 
   const loadAttachment = useCallback(
     async (doc: OdkSubmissionDocument, silent = false): Promise<CachedOdkAttachment | null> => {
@@ -261,8 +287,24 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-          {filtered.map((doc, idx) => {
+        <div className="space-y-4">
+          {groups.map(group => (
+          <section key={group.key} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
+            <header className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900">{group.person.full_name ?? 'Name not recorded'}</h3>
+                <p className="text-[11px] text-slate-500">
+                  National ID: <span className="font-semibold text-slate-700">{group.nationalId ?? 'not recorded'}</span>
+                  {' · '}{group.person.resolvedHubName} · {group.person.resolvedStateName} · {group.person.resolvedLocalityName}
+                </p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-[#0F2041] text-white text-[11px] font-semibold">
+                {group.docs.length} document{group.docs.length === 1 ? '' : 's'}
+              </span>
+            </header>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+          {group.docs.map(doc => {
+            const idx = filtered.indexOf(doc);
             const Icon = doc.kind === 'image' ? FileImage : doc.kind === 'pdf' ? FileText : File;
             const cached = getCachedOdkAttachment(doc.id);
             const isDownloadLoading = loadingId === `${doc.id}:download`;
@@ -348,12 +390,6 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
                     <p className="text-[11px] text-teal-700 font-medium truncate">
                       {doc.formatted.sectionLabel}
                     </p>
-                    <p className="text-xs font-semibold text-slate-700 pt-1 truncate">
-                      {doc.record.full_name ?? 'ODK Submission'}
-                    </p>
-                    <p className="text-[10px] text-slate-400 truncate">
-                      {doc.record.resolvedHubName} · {doc.record.resolvedStateName} · {doc.record.resolvedLocalityName}
-                    </p>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
@@ -385,6 +421,9 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
               </div>
             );
           })}
+            </div>
+          </section>
+          ))}
         </div>
       )}
 

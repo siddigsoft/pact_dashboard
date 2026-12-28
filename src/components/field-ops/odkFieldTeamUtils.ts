@@ -1038,6 +1038,8 @@ export function extractSubmissionDocuments(records: ResolvedPersonnelRecord[]): 
       if (!obj || typeof obj !== 'object') return;
       for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
         if (k === '__system' || k === 'meta' || k === 'audit' || k.startsWith('@odata')) continue;
+        // The Update form's ID section only echoes earlier filenames; nothing is uploaded there
+        if (k === 'SECTION_ID_PIN') continue;
         const path = prefix ? `${prefix}.${k}` : k;
         if (typeof v === 'string') {
           const val = v.trim();
