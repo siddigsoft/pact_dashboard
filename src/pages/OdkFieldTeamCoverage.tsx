@@ -120,7 +120,7 @@ async function fetchPublicOdkRecords(kind: 'entities' | 'submissions'): Promise<
   }));
 }
 
-// Tabs that show aggregates only; everything else needs a signed-in account
+// Tabs that show aggregates only; everything else is for managers
 const PUBLIC_VIEWS: SubView[] = ['overview', 'matrix'];
 
 export default function OdkFieldTeamCoverage({ publicMode = false }: { publicMode?: boolean } = {}) {
@@ -170,12 +170,14 @@ function OdkDashboardInner({
   const qc = useQueryClient();
 
   const [subView, setSubView] = useState<SubView>('overview');
+  // Only managers may see personal records; everyone else gets the public feed
+  const limited = publicMode || !canManage;
 
   useEffect(() => {
-    if ((publicMode && !PUBLIC_VIEWS.includes(subView)) || (!canAccessDocuments && subView === 'documents')) {
+    if ((limited && !PUBLIC_VIEWS.includes(subView)) || (!canAccessDocuments && subView === 'documents')) {
       setSubView('overview');
     }
-  }, [canAccessDocuments, publicMode, subView]);
+  }, [canAccessDocuments, limited, subView]);
   const [hubFilter, setHubFilter] = useState('__all__');
   const [stateFilter, setStateFilter] = useState('__all__');
   const [statusFilter, setStatusFilter] = useState<'__all__' | CoverageStatus>('__all__');
@@ -223,10 +225,10 @@ function OdkDashboardInner({
   const migrationPending = configQuery.data?.migrationPending ?? false;
 
   const entitiesQuery = useQuery<OdkPersonnelRecord[]>({
-    queryKey: ['odk-field-team-entities', config?.id],
+    queryKey: ['odk-field-team-entities', config?.id, limited],
     enabled: !!config?.id && !migrationPending,
     queryFn: async () => {
-      if (publicMode) return fetchPublicOdkRecords('entities');
+      if (limited) return fetchPublicOdkRecords('entities');
       const { data, error } = await supabase
         .from('odk_field_team_entities' as any)
         .select('*')
@@ -258,10 +260,10 @@ function OdkDashboardInner({
   });
 
   const submissionsQuery = useQuery<OdkPersonnelRecord[]>({
-    queryKey: ['odk-field-team-submissions', config?.id],
+    queryKey: ['odk-field-team-submissions', config?.id, limited],
     enabled: !!config?.id && !migrationPending,
     queryFn: async () => {
-      if (publicMode) return fetchPublicOdkRecords('submissions');
+      if (limited) return fetchPublicOdkRecords('submissions');
       const { data, error } = await supabase
         .from('odk_field_team_submissions' as any)
         .select('*')
@@ -326,7 +328,7 @@ function OdkDashboardInner({
 
   const changeLogsQuery = useQuery<ServerOdkChangeLogRow[]>({
     queryKey: ['odk-field-team-change-log', config?.id],
-    enabled: !!config?.id && !migrationPending && !publicMode,
+    enabled: !!config?.id && !migrationPending && !limited,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('odk_field_team_change_log' as any)
@@ -450,8 +452,8 @@ function OdkDashboardInner({
   );
 
   const changeHistory = useMemo(
-    () => computeOdkChangeHistory(submissionAnalysis.resolvedRecords, changeLogsQuery.data ?? [], canAccessDocuments, !publicMode),
-    [submissionAnalysis.resolvedRecords, changeLogsQuery.data, canAccessDocuments, publicMode],
+    () => computeOdkChangeHistory(submissionAnalysis.resolvedRecords, limited ? [] : changeLogsQuery.data ?? [], canAccessDocuments, !limited),
+    [submissionAnalysis.resolvedRecords, changeLogsQuery.data, canAccessDocuments, limited],
   );
 
   const hasActiveFilters =
@@ -964,7 +966,7 @@ function OdkDashboardInner({
             <div className="h-full rounded-full bg-emerald-600" style={{ width: `${bi.readiness.readyPct}%` }} />
           </div>
           <p className="text-[11px] text-emerald-700 mt-1">
-            {bi.readiness.readyCount} cleared{!publicMode && ` · Quality: ${bi.dataQuality.healthScorePct}%`}
+            {bi.readiness.readyCount} cleared{!limited && ` · Quality: ${bi.dataQuality.healthScorePct}%`}
           </p>
         </button>
 
@@ -1029,7 +1031,7 @@ function OdkDashboardInner({
               ...(canAccessDocuments
                 ? [{ id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen }]
                 : []),
-            ].filter(t => !publicMode || PUBLIC_VIEWS.includes(t.id)).map(t => {
+            ].filter(t => !limited || PUBLIC_VIEWS.includes(t.id)).map(t => {
               const Icon = t.icon;
               const active = subView === t.id;
               return (
@@ -1193,7 +1195,7 @@ function OdkDashboardInner({
                 readinessByRecordId={bi.readiness.byRecordId}
                 onSelectState={stId => { setSelectedMapStateId(stId); }}
                 onSelectHub={h => { setHubFilter(h); setStateFilter('__all__'); }}
-                onInspectRecord={publicMode ? undefined : setSelectedRecord}
+                onInspectRecord={limited ? undefined : setSelectedRecord}
                 onInspectLocality={setSelectedLocality}
               />
             </div>
@@ -1614,7 +1616,7 @@ function OdkDashboardInner({
           submissions={submissionAnalysis.resolvedRecords}
           bi={globalBi}
           configSlug={config?.slug ?? 'field_team_2027'}
-          publicMode={publicMode}
+          publicMode={limited}
           canAccessDocuments={canAccessDocuments}
           onClose={() => setSelectedLocality(null)}
           onInspectRecord={r => setSelectedRecord(r)}

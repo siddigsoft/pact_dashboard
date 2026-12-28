@@ -189,3 +189,17 @@ mtime_ms = 1798421835461
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/acbeeffe-b020-440a-9bb2-aa4827441ffa/0d06fecd-1d5a-487c-a43a-15a1d82f88b9"
 storage_version_token = "1798421910499550"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "WnZM6mwgEZrSMEsXjn3ni"
+uri = "file://supabase/migrations/20261229_odk_personal_data_managers_only.sql"
+type = "unspecified"
+title = "Managers-only script"
+description = "Run once in the Supabase SQL Editor"
+logical_id = "6748680d-cf81-432b-8cfe-208e73a59e12"
+content_hash = "sha256:db257f4eb049122ec8e7e586fc801ef075f5681366e23049c9123bc0123cb85c"
+size = 493
+mtime_ms = 1798422528927
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/6748680d-cf81-432b-8cfe-208e73a59e12/1c43dc58-078b-456c-9294-17196b2bc8b7"
+storage_version_token = "1798422581543586"
+content_type = "application/octet-stream"

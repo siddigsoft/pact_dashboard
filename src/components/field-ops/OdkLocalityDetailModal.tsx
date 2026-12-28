@@ -365,7 +365,7 @@ export function OdkLocalityDetailModal({
           {/* Body */}
           <div className="flex-1 overflow-y-auto p-5 bg-slate-50/70 space-y-3">
             {publicMode && locality.records.length > 0 ? (
-              <p className="text-xs text-slate-500 text-center py-8">Sign in to PACT to see individual team members.</p>
+              <p className="text-xs text-slate-500 text-center py-8">Individual team members are visible to managers only.</p>
             ) : locality.records.length === 0 ? (
               <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-xs text-red-800 space-y-1.5">
                 <p className="font-bold text-sm">Critical Coverage Gap — 0 Personnel Assigned</p>
