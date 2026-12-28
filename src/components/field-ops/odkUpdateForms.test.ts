@@ -36,7 +36,7 @@ describe('ODK update forms', () => {
     const history = computeOdkChangeHistory(subs, [], true);
     expect(history.comparisonPairs).toHaveLength(1);
     expect(history.changes.map(c => [c.fieldKey, c.oldValue, c.newValue]).sort()).toEqual([
-      ['SECTION_L.L00', '4', '1'],
+      ['SECTION_L.L00', 'Authorized Third-Party Recipient (Family / Proxy Account)', 'Bank of Khartoum (Bankak – BOK)'],
       ['SECTION_M.M02_ref_org', 'Old Org', 'New Org'],
     ]);
     expect(JSON.stringify(history)).not.toContain('update_pin');

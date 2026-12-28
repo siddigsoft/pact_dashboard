@@ -422,6 +422,7 @@ serve(async (req: Request) => {
     let entitiesSynced = 0;
     let submissionsSynced = 0;
     const warnings: string[] = [];
+    let formNote = 'form wording up to date';
 
     // Run Entity List and Form Submissions sync in parallel for ~2x faster syncs
     await Promise.all([
@@ -433,16 +434,19 @@ serve(async (req: Request) => {
             .select('fetched_at')
             .eq('config_id', config.id)
             .maybeSingle();
-          if (error || (saved && Date.now() - Date.parse(saved.fetched_at) < 600_000)) return;
+          if (error) throw new Error(error.message);
+          if (saved && Date.now() - Date.parse(saved.fetched_at) < 600_000) return;
           const res = await fetch(`${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}.xml`, {
             headers: { Authorization: `Bearer ${token}` },
           });
-          if (!res.ok) return;
-          await adminClient
+          if (!res.ok) throw new Error(`ODK returned ${res.status} for the form definition`);
+          const { error: saveErr } = await adminClient
             .from('odk_form_definitions')
             .upsert({ config_id: config.id, form_xml: await res.text(), fetched_at: new Date().toISOString() });
-        } catch {
-          // Wording is optional; never block the sync
+          if (saveErr) throw new Error(saveErr.message);
+          formNote = 'form wording updated';
+        } catch (e) {
+          warnings.push(`Form wording warning: ${(e as Error).message}`);
         }
       })(),
 
@@ -603,7 +607,7 @@ serve(async (req: Request) => {
     const finalStatus = warnings.length > 0 ? 'partial' : 'success';
     const summaryMsg = warnings.length > 0
       ? warnings.join(' | ')
-      : `Synced ${entitiesSynced} roster entities and ${submissionsSynced} submissions in ${(durationMs / 1000).toFixed(1)}s`;
+      : `Synced ${entitiesSynced} roster entities and ${submissionsSynced} submissions in ${(durationMs / 1000).toFixed(1)}s · ${formNote}`;
 
     await adminClient
       .from('odk_sync_configs')
