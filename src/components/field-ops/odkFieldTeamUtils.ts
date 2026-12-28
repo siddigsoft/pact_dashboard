@@ -992,14 +992,16 @@ export async function invokeOdkSyncFunction(
       return { data, errorMessage: null };
     }
     const msg = await extractEdgeFunctionError(error);
-    lastError = msg;
+    // A 404 from our own function (e.g. a file missing in ODK) is a real answer, not a missing function
     const isMissingFn =
       msg.includes('Failed to send a request to the Edge Function') ||
       msg.includes('NOT_FOUND') ||
-      msg.includes('Requested function was not found') ||
-      error?.context?.status === 404;
-    if (!isMissingFn || i === candidates.length - 1) {
-      return { data: null, errorMessage: lastError };
+      msg.includes('Requested function was not found');
+    // Don't let a fallback name that doesn't exist hide the first function's error
+    if (i === 0 || !isMissingFn) lastError = msg;
+    if (!isMissingFn) {
+      preferredOdkEdgeFn = fnName; // it exists: try it first next time
+      break;
     }
   }
   return { data: null, errorMessage: lastError };
