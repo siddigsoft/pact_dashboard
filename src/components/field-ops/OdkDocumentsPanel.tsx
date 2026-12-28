@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -32,6 +33,8 @@ import {
   getCachedOdkAttachment,
   type CachedOdkAttachment,
 } from './odkAttachmentCache';
+import { saveAs } from 'file-saver';
+import { buildDocumentZip, safeZipName } from './odkDocumentZip';
 
 interface OdkDocumentsPanelProps {
   configSlug: string;
@@ -57,6 +60,9 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
+  const [zipJob, setZipJob] = useState<{ key: string; done: number; total: number } | null>(null);
 
   const docs = useMemo(() => {
     const raw = extractSubmissionDocuments(submissions);
@@ -125,6 +131,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
         filename: doc.filename,
       });
       if (!asset) {
+        setFailedIds(prev => new Set(prev).add(doc.id));
         if (!silent && errorMessage) {
           toast({
             title: 'Could not load ODK document',
@@ -134,17 +141,22 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
         }
         return null;
       }
+      setFailedIds(prev => {
+        const next = new Set(prev);
+        next.delete(doc.id);
+        return next;
+      });
       setCacheVersion(v => v + 1);
       return asset;
     },
     [configSlug, toast],
   );
 
-  // Auto-prefetch thumbnails for visible image cards (up to 12 at a time, 4 concurrent) so cards & preview are instant
+  // Auto-prefetch thumbnails for visible image cards (4 concurrent) so cards & preview are instant
   useEffect(() => {
     const toPrefetch = filtered
       .filter(d => d.kind === 'image' && !getCachedOdkAttachment(d.id))
-      .slice(0, 12);
+      .slice(0, 48);
     if (toPrefetch.length === 0) return;
 
     let cancelled = false;
@@ -220,6 +232,32 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
     }
   };
 
+  const downloadZip = async (key: string, list: typeof docs, zipName: string) => {
+    setZipJob({ key, done: 0, total: list.length });
+    try {
+      const { zip, added, failed } = await buildDocumentZip(
+        list.map(doc => ({
+          folder: `${doc.record.full_name ?? 'Unnamed'}_${doc.nationalId ?? 'no_ID'}`,
+          filename: buildDownloadFilename(doc, doc.formatted.fieldLabel),
+          load: async () => (await loadAttachment(doc, true))?.objectUrl ?? null,
+        })),
+        done => setZipJob({ key, done, total: list.length }),
+      );
+      if (added > 0) saveAs(await zip.generateAsync({ type: 'blob' }), `${safeZipName(zipName)}.zip`);
+      if (failed.length > 0) {
+        toast({
+          title: `${failed.length} of ${list.length} file(s) could not be downloaded`,
+          description: failed.slice(0, 3).join(' · '),
+          variant: 'destructive',
+        });
+      }
+    } catch (e) {
+      toast({ title: 'Could not create the ZIP file', description: (e as Error).message, variant: 'destructive' });
+    } finally {
+      setZipJob(null);
+    }
+  };
+
   // Reference cacheVersion so React re-renders thumbnails as soon as each preload completes
   void cacheVersion;
 
@@ -273,6 +311,16 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
               className="pl-8 h-8 text-xs"
             />
           </div>
+          <Button
+            type="button"
+            size="sm"
+            disabled={!!zipJob || filtered.length === 0}
+            onClick={() => void downloadZip('everyone', filtered, `ODK_documents_${new Date().toISOString().slice(0, 10)}`)}
+            className="h-8 text-xs gap-1.5 bg-[#0F2041] hover:bg-[#1D3461]"
+          >
+            {zipJob?.key === 'everyone' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            {zipJob?.key === 'everyone' ? `Preparing ${zipJob.done}/${zipJob.total}` : `Download all (${filtered.length})`}
+          </Button>
         </div>
       </div>
 
@@ -291,17 +339,46 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
           {groups.map(group => (
           <section key={group.key} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 space-y-3">
             <header className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900">{group.person.full_name ?? 'Name not recorded'}</h3>
-                <p className="text-[11px] text-slate-500">
-                  National ID: <span className="font-semibold text-slate-700">{group.nationalId ?? 'not recorded'}</span>
-                  {' · '}{group.person.resolvedHubName} · {group.person.resolvedStateName} · {group.person.resolvedLocalityName}
-                </p>
+              <button
+                type="button"
+                aria-expanded={!collapsed.has(group.key)}
+                onClick={() =>
+                  setCollapsed(prev => {
+                    const next = new Set(prev);
+                    if (!next.delete(group.key)) next.add(group.key);
+                    return next;
+                  })
+                }
+                className="flex items-center gap-2 min-w-0 text-left"
+              >
+                <ChevronDown className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${collapsed.has(group.key) ? '-rotate-90' : ''}`} />
+                <span className="min-w-0">
+                  <h3 className="text-sm font-bold text-slate-900">{group.person.full_name ?? 'Name not recorded'}</h3>
+                  <span className="block text-[11px] text-slate-500">
+                    National ID: <span className="font-semibold text-slate-700">{group.nationalId ?? 'not recorded'}</span>
+                    {' · '}{group.person.resolvedHubName} · {group.person.resolvedStateName} · {group.person.resolvedLocalityName}
+                  </span>
+                </span>
+              </button>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold text-slate-600">
+                  {group.docs.length} document{group.docs.length === 1 ? '' : 's'}
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!!zipJob}
+                  onClick={() =>
+                    void downloadZip(group.key, group.docs, `${group.person.full_name ?? 'Unnamed'}_${group.nationalId ?? 'no_ID'}`)
+                  }
+                  className="h-7 text-xs gap-1 bg-[#0F2041] hover:bg-[#1D3461]"
+                >
+                  {zipJob?.key === group.key ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+                  {zipJob?.key === group.key ? `Preparing ${zipJob.done}/${zipJob.total}` : 'Download all'}
+                </Button>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-[#0F2041] text-white text-[11px] font-semibold">
-                {group.docs.length} document{group.docs.length === 1 ? '' : 's'}
-              </span>
             </header>
+            {!collapsed.has(group.key) && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
           {group.docs.map(doc => {
             const idx = filtered.indexOf(doc);
@@ -335,6 +412,8 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
                       alt={doc.formatted.fieldLabel}
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                     />
+                  ) : doc.kind === 'image' && failedIds.has(doc.id) ? (
+                    <span className="px-3 text-center text-[11px] font-medium text-red-600">Preview failed. Click to retry.</span>
                   ) : doc.kind === 'image' ? (
                     <div className="flex flex-col items-center gap-1.5 text-slate-400">
                       <Loader2 className="w-5 h-5 animate-spin text-teal-600" />
@@ -422,6 +501,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
             );
           })}
             </div>
+            )}
           </section>
           ))}
         </div>
