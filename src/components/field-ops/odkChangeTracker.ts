@@ -1,5 +1,6 @@
 import type { OdkSubmissionDocument, ResolvedPersonnelRecord } from './odkFieldTeamUtils';
 import { formatOdkFieldName } from './odkFormFieldLabels';
+import { findOdkQuestion, odkValueLabel } from './odkFormDictionary';
 import {
   getUpdateSection,
   isHiddenKey,
@@ -314,6 +315,13 @@ export function computeOdkChangeHistory(
       newValue: row.new_value,
       detectedAt: row.detected_at,
     });
+  }
+
+  // Show wording instead of codes (done last so comparisons use the raw codes)
+  for (const item of derived) {
+    item.fieldLabel = findOdkQuestion(item.fieldKey)?.label || item.fieldLabel;
+    if (item.oldValue) item.oldValue = odkValueLabel(item.fieldKey, item.oldValue);
+    if (item.newValue) item.newValue = odkValueLabel(item.fieldKey, item.newValue);
   }
 
   // Sort newest changes first

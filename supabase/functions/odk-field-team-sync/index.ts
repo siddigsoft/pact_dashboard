@@ -281,6 +281,17 @@ serve(async (req: Request) => {
     if (!reviewState || !['approved', 'hasIssues', 'rejected', 'received'].includes(reviewState)) {
       return jsonResponse({ error: 'Valid reviewState (approved | hasIssues | rejected | received) is required.' }, 400);
     }
+    // Only managers may approve or reject (same roles as the dashboard)
+    const [saRes, profRes, rolesRes] = await Promise.all([
+      adminClient.from('super_admins').select('id').eq('user_id', callerUserId).eq('is_active', true).maybeSingle(),
+      adminClient.from('profiles').select('role').eq('id', callerUserId).maybeSingle(),
+      adminClient.from('user_roles').select('role').eq('user_id', callerUserId),
+    ]);
+    const managerRoles = ['superadmin', 'admin', 'ict', 'fom', 'fieldoperationmanager', 'fieldoperationmanagerfom', 'seniormanagement', 'countrydirector'];
+    const isManager = Boolean(saRes.data?.id) || [profRes.data?.role, ...(rolesRes.data ?? []).map((r: any) => r.role)]
+      .some(r => managerRoles.includes(String(r ?? '').toLowerCase().replace(/[^a-z]/g, '')));
+    if (!isManager) return jsonResponse({ error: 'Only managers can approve or reject submissions.' }, 403);
+
     try {
       token = await createOdkSession(baseUrl, odkEmail, odkPassword);
       const patchUrl = `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}/submissions/${encodeURIComponent(instanceId)}`;
@@ -414,6 +425,27 @@ serve(async (req: Request) => {
 
     // Run Entity List and Form Submissions sync in parallel for ~2x faster syncs
     await Promise.all([
+      // Keep the form definition (question and answer wording) at most 10 minutes old
+      (async () => {
+        try {
+          const { data: saved, error } = await adminClient
+            .from('odk_form_definitions')
+            .select('fetched_at')
+            .eq('config_id', config.id)
+            .maybeSingle();
+          if (error || (saved && Date.now() - Date.parse(saved.fetched_at) < 600_000)) return;
+          const res = await fetch(`${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}.xml`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) return;
+          await adminClient
+            .from('odk_form_definitions')
+            .upsert({ config_id: config.id, form_xml: await res.text(), fetched_at: new Date().toISOString() });
+        } catch {
+          // Wording is optional; never block the sync
+        }
+      })(),
+
       // 1. Sync Linked Entity List (deduplicated personnel roster)
       (async () => {
         if (!config.sync_entities || !entityListName) return;

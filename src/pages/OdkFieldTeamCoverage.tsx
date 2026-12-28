@@ -69,6 +69,7 @@ import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetCon
 import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
 import { OdkUpdatesPanel } from '@/components/field-ops/OdkUpdatesPanel';
 import { OdkPublicUpdatesPanel, type PublicOdkRecord } from '@/components/field-ops/OdkPublicUpdatesPanel';
+import { parseOdkForm, setOdkFormDictionary } from '@/components/field-ops/odkFormDictionary';
 import { enrichUpdateSubmissions } from '@/components/field-ops/odkUpdateForms';
 import { useOdkAutoRefresh } from '@/components/field-ops/useOdkAutoRefresh';
 import {
@@ -452,9 +453,30 @@ function OdkDashboardInner({
     [crossFilteredSubmissions],
   );
 
+  const formQuery = useQuery({
+    queryKey: ['odk-form-definition', config?.id],
+    enabled: !!config?.id && !limited,
+    queryFn: async () => {
+      // Optional: before its SQL script is run, codes are simply shown as they are
+      const { data } = await supabase
+        .from('odk_form_definitions' as any)
+        .select('form_xml')
+        .eq('config_id', config!.id)
+        .maybeSingle();
+      return (data as { form_xml?: string } | null)?.form_xml ?? null;
+    },
+    staleTime: 60_000,
+    refetchInterval: q => (q.state.data ? 600_000 : 60_000),
+  });
+  const formWording = useMemo(() => {
+    const next = !limited && formQuery.data ? parseOdkForm(formQuery.data) : {};
+    setOdkFormDictionary(next);
+    return next;
+  }, [formQuery.data, limited]);
+
   const changeHistory = useMemo(
     () => computeOdkChangeHistory(limited ? [] : submissionAnalysis.resolvedRecords, limited ? [] : changeLogsQuery.data ?? [], canAccessDocuments, !limited),
-    [submissionAnalysis.resolvedRecords, changeLogsQuery.data, canAccessDocuments, limited],
+    [submissionAnalysis.resolvedRecords, changeLogsQuery.data, canAccessDocuments, limited, formWording],
   );
 
   const publicUpdates = limited

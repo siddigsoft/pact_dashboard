@@ -217,3 +217,17 @@ mtime_ms = 1798423021593
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/4cfd83ab-039a-4d78-9231-84777d0c5419/ee733cfc-d3bb-4805-8d46-e750499ee5d6"
 storage_version_token = "1798423111901126"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "mmUlJwg1Gvkc841NQX-Js"
+uri = "file://supabase/migrations/20261231_odk_form_wording.sql"
+type = "unspecified"
+title = "Form wording script"
+description = "Run once in the Supabase SQL Editor"
+logical_id = "3545d4f5-c13b-472f-83b1-6fbc72c9d832"
+content_hash = "sha256:3c79050c30ea01fccdc752b0753196ef1ec19c3b4c56da160d10d4edb8d4d89c"
+size = 873
+mtime_ms = 1798423327686
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/3545d4f5-c13b-472f-83b1-6fbc72c9d832/34896922-17c2-4ccf-9dbf-3d38ed62fafc"
+storage_version_token = "1798423373069728"
+content_type = "application/octet-stream"

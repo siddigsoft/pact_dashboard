@@ -4,6 +4,8 @@
  * formatting so raw ODK XML codes (e.g. SECTION_K.K00) never leak into the UI.
  */
 
+import { findOdkQuestion, odkValueLabel } from './odkFormDictionary';
+
 export interface FormattedOdkField {
   sectionLabel: string;
   fieldLabel: string;
@@ -168,6 +170,12 @@ export function formatOdkFieldName(rawPath: string): FormattedOdkField {
     EXACT_FIELD_LABELS[leaf.toUpperCase()] ??
     EXACT_FIELD_LABELS[leaf.toLowerCase()];
 
+  // The form's own question wording wins over the built-in names
+  const question = findOdkQuestion(rawPath);
+  if (question?.label) {
+    return { sectionLabel, fieldLabel: question.label, shortTag: exact?.tag ?? question.label };
+  }
+
   if (exact) {
     return {
       sectionLabel,
@@ -255,7 +263,9 @@ export function flattenOdkRecordForDisplay(rawData: Record<string, unknown> | nu
         walk(v as Record<string, unknown>, path);
       } else {
         const formatted = formatOdkFieldName(path);
-        pushEntry(formatted.sectionLabel, formatted.fieldLabel, formatScalar(v));
+        const taken = grouped.get(formatted.sectionLabel)?.some(e => e.label === formatted.fieldLabel);
+        const label = taken ? `${formatted.fieldLabel} (${k})` : formatted.fieldLabel;
+        pushEntry(formatted.sectionLabel, label, odkValueLabel(path, formatScalar(v)));
       }
     }
   };
