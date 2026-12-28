@@ -175,3 +175,17 @@ mtime_ms = 1798420785754
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/864ec00d-7b8c-443e-bc12-8437160e143b/07535d33-8e0c-44e5-8053-1d1484a9f08d"
 storage_version_token = "1798420792896978"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "UenqYr8V-BrMBorXBLQsO"
+uri = "file://supabase/migrations/20261228_odk_lock_personal_data.sql"
+type = "unspecified"
+title = "ODK data lock script"
+description = "Run once in the Supabase SQL Editor to stop logged-out access to personal data"
+logical_id = "acbeeffe-b020-440a-9bb2-aa4827441ffa"
+content_hash = "sha256:ac4af9bb93cc6507981269af72dda2a75f7b18062e9fda1cad53bba9a587c1d2"
+size = 6575
+mtime_ms = 1798421835461
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/acbeeffe-b020-440a-9bb2-aa4827441ffa/0d06fecd-1d5a-487c-a43a-15a1d82f88b9"
+storage_version_token = "1798421910499550"
+content_type = "application/octet-stream"

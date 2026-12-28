@@ -249,7 +249,7 @@ export function flattenOdkRecordForDisplay(rawData: Record<string, unknown> | nu
       }
       if (v === null || v === undefined || v === '') continue;
       // Never display PINs
-      if (/(^|_)pin(_|$)/i.test(k)) continue;
+      if (/(^|_)pin(_|$)/i.test(k) && typeof v !== 'object') continue;
       const path = prefix ? `${prefix}.${k}` : k;
       if (typeof v === 'object' && !Array.isArray(v) && (v as any).type !== 'Point') {
         walk(v as Record<string, unknown>, path);

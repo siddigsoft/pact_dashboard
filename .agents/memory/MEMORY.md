@@ -85,3 +85,4 @@
 - [Project lifecycle policy](project-lifecycle-policy.md) — Separate retention from completion, optional independent acceptance, and capture-time state from recorded period evidence.
 - [Protected project rendering](protected-project-render-verification.md) — Check parent JSX bindings; child tests and transpilation can miss crashes in inactive-tab props.
 - [Survey questionnaire exports](survey-questionnaire-policy.md) — Blank full-form PDF/print includes conditional questions and every configured option, not respondent answers or builder filters.
+- [ODK public report privacy](odk-public-report-privacy.md) — signed-out report gets a whitelisted anonymous feed only; no raw records or PINs.

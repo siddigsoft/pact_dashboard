@@ -107,6 +107,22 @@ function isMissingTableError(err: unknown): boolean {
   return code === '42P01' || msg.includes('does not exist') || msg.includes('Could not find the table');
 }
 
+/** The public report only ever receives anonymous coverage fields. */
+async function fetchPublicOdkRecords(kind: 'entities' | 'submissions'): Promise<OdkPersonnelRecord[]> {
+  const { data, error } = await (supabase as any).rpc('odk_public_records', { p_kind: kind });
+  if (error) throw error;
+  return ((data ?? []) as any[]).map(row => ({
+    ...row,
+    source: kind === 'entities' ? ('entity' as const) : ('submission' as const),
+    full_name: null,
+    phone: null,
+    email: null,
+  }));
+}
+
+// Tabs that show aggregates only; everything else needs a signed-in account
+const PUBLIC_VIEWS: SubView[] = ['overview', 'matrix'];
+
 export default function OdkFieldTeamCoverage({ publicMode = false }: { publicMode?: boolean } = {}) {
   if (publicMode) {
     return <OdkDashboardInner publicMode canManage={false} canAccessDocuments={false} />;
@@ -156,10 +172,10 @@ function OdkDashboardInner({
   const [subView, setSubView] = useState<SubView>('overview');
 
   useEffect(() => {
-    if (!canAccessDocuments && subView === 'documents') {
+    if ((publicMode && !PUBLIC_VIEWS.includes(subView)) || (!canAccessDocuments && subView === 'documents')) {
       setSubView('overview');
     }
-  }, [canAccessDocuments, subView]);
+  }, [canAccessDocuments, publicMode, subView]);
   const [hubFilter, setHubFilter] = useState('__all__');
   const [stateFilter, setStateFilter] = useState('__all__');
   const [statusFilter, setStatusFilter] = useState<'__all__' | CoverageStatus>('__all__');
@@ -210,6 +226,7 @@ function OdkDashboardInner({
     queryKey: ['odk-field-team-entities', config?.id],
     enabled: !!config?.id && !migrationPending,
     queryFn: async () => {
+      if (publicMode) return fetchPublicOdkRecords('entities');
       const { data, error } = await supabase
         .from('odk_field_team_entities' as any)
         .select('*')
@@ -244,6 +261,7 @@ function OdkDashboardInner({
     queryKey: ['odk-field-team-submissions', config?.id],
     enabled: !!config?.id && !migrationPending,
     queryFn: async () => {
+      if (publicMode) return fetchPublicOdkRecords('submissions');
       const { data, error } = await supabase
         .from('odk_field_team_submissions' as any)
         .select('*')
@@ -308,7 +326,7 @@ function OdkDashboardInner({
 
   const changeLogsQuery = useQuery<ServerOdkChangeLogRow[]>({
     queryKey: ['odk-field-team-change-log', config?.id],
-    enabled: !!config?.id && !migrationPending,
+    enabled: !!config?.id && !migrationPending && !publicMode,
     queryFn: async () => {
       const { data, error } = await supabase
         .from('odk_field_team_change_log' as any)
@@ -946,7 +964,7 @@ function OdkDashboardInner({
             <div className="h-full rounded-full bg-emerald-600" style={{ width: `${bi.readiness.readyPct}%` }} />
           </div>
           <p className="text-[11px] text-emerald-700 mt-1">
-            {bi.readiness.readyCount} cleared · Quality: {bi.dataQuality.healthScorePct}%
+            {bi.readiness.readyCount} cleared{!publicMode && ` · Quality: ${bi.dataQuality.healthScorePct}%`}
           </p>
         </button>
 
@@ -1011,7 +1029,7 @@ function OdkDashboardInner({
               ...(canAccessDocuments
                 ? [{ id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen }]
                 : []),
-            ].map(t => {
+            ].filter(t => !publicMode || PUBLIC_VIEWS.includes(t.id)).map(t => {
               const Icon = t.icon;
               const active = subView === t.id;
               return (
@@ -1175,7 +1193,7 @@ function OdkDashboardInner({
                 readinessByRecordId={bi.readiness.byRecordId}
                 onSelectState={stId => { setSelectedMapStateId(stId); }}
                 onSelectHub={h => { setHubFilter(h); setStateFilter('__all__'); }}
-                onInspectRecord={setSelectedRecord}
+                onInspectRecord={publicMode ? undefined : setSelectedRecord}
                 onInspectLocality={setSelectedLocality}
               />
             </div>

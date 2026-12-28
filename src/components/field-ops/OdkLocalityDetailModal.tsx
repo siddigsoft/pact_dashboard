@@ -297,7 +297,7 @@ export function OdkLocalityDetailModal({
                 </DialogDescription>
               </DialogHeader>
 
-              {locality.records.length > 0 && (
+              {!publicMode && locality.records.length > 0 && (
                 <div className="flex items-center gap-1.5">
                   <Button
                     type="button"
@@ -348,7 +348,7 @@ export function OdkLocalityDetailModal({
           </div>
 
           {/* Search bar for localities with multiple people */}
-          {locality.records.length > 1 && (
+          {!publicMode && locality.records.length > 1 && (
             <div className="px-5 pt-3 pb-1 bg-slate-50 border-b border-slate-200">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -364,7 +364,9 @@ export function OdkLocalityDetailModal({
 
           {/* Body */}
           <div className="flex-1 overflow-y-auto p-5 bg-slate-50/70 space-y-3">
-            {locality.records.length === 0 ? (
+            {publicMode && locality.records.length > 0 ? (
+              <p className="text-xs text-slate-500 text-center py-8">Sign in to PACT to see individual team members.</p>
+            ) : locality.records.length === 0 ? (
               <div className="rounded-xl border border-red-200 bg-red-50 p-5 text-xs text-red-800 space-y-1.5">
                 <p className="font-bold text-sm">Critical Coverage Gap — 0 Personnel Assigned</p>
                 <p>No active field team personnel have been synced from ODK Central for {locality.localityName} yet.</p>
