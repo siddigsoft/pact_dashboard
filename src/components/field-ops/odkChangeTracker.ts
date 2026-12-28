@@ -1,5 +1,13 @@
 import type { OdkSubmissionDocument, ResolvedPersonnelRecord } from './odkFieldTeamUtils';
 import { formatOdkFieldName } from './odkFormFieldLabels';
+import {
+  getUpdateSection,
+  isHiddenKey,
+  isSensitiveKey,
+  normalizeUpdateValues,
+  previousValueFromPin,
+  unflatten,
+} from './odkUpdateForms';
 
 export type OdkChangeType = 'info_updated' | 'document_uploaded' | 'document_replaced';
 
@@ -112,7 +120,8 @@ function flattenRawData(obj: Record<string, unknown>, prefix = '', out: Record<s
 export function extractNationalId(rawData?: Record<string, unknown> | null): string | null {
   const raw = (rawData ?? {}) as Record<string, unknown>;
   const secB = (raw.SECTION_B ?? {}) as Record<string, unknown>;
-  const direct = secB.B04 ?? secB.b04 ?? raw.B04 ?? raw.b04 ?? raw.national_id ?? null;
+  const pin = (raw.SECTION_ID_PIN ?? {}) as Record<string, unknown>;
+  const direct = pin.B04 ?? secB.B04 ?? secB.b04 ?? raw.B04 ?? raw.b04 ?? raw.national_id ?? null;
   if (direct != null && String(direct).trim().length >= 4) {
     return String(direct).trim();
   }
@@ -170,6 +179,7 @@ export function computeOdkChangeHistory(
   submissions: ResolvedPersonnelRecord[],
   serverLogs: ServerOdkChangeLogRow[] = [],
   includeDocuments = true,
+  includeSensitive = true,
 ): {
   changes: OdkChangeLogItem[];
   changesByPersonKey: Map<string, OdkChangeLogItem[]>;
@@ -199,16 +209,21 @@ export function computeOdkChangeHistory(
     });
 
     const latestPairChanges: OdkChangeLogItem[] = [];
+    // Running picture of the person, so partial Update forms compare correctly
+    const state: Record<string, string> = flattenRawData(ordered[0].raw_data ?? {});
+    let stateBeforeLatest = { ...state };
     for (let i = 1; i < ordered.length; i++) {
       const prev = ordered[i - 1];
       const curr = ordered[i];
-      const prevFlat = flattenRawData(prev.raw_data ?? {});
-      const currFlat = flattenRawData(curr.raw_data ?? {});
-      const allKeys = new Set([...Object.keys(prevFlat), ...Object.keys(currFlat)]);
+      const pin = getUpdateSection(curr.raw_data);
+      const rawFlat = flattenRawData(curr.raw_data ?? {});
+      const currFlat = pin ? normalizeUpdateValues(rawFlat) : rawFlat;
+      if (i === ordered.length - 1) stateBeforeLatest = { ...state };
 
-      for (const fieldKey of allKeys) {
-        const oldVal = prevFlat[fieldKey] ?? null;
+      for (const fieldKey of Object.keys(currFlat)) {
+        const oldVal = state[fieldKey] ?? (pin ? previousValueFromPin(pin, fieldKey) : null);
         const newVal = currFlat[fieldKey] ?? null;
+        if (isHiddenKey(fieldKey) || (!includeSensitive && isSensitiveKey(fieldKey))) continue;
         if (oldVal === newVal) continue;
         // Skip fields that were merely left blank on a partial update form
         if (newVal === null) continue;
@@ -241,16 +256,23 @@ export function computeOdkChangeHistory(
         derived.push(item);
         if (i === ordered.length - 1) latestPairChanges.push(item);
       }
+      Object.assign(state, currFlat);
     }
 
     const oldSub = ordered[ordered.length - 2];
     const newSub = ordered[ordered.length - 1];
+    const visible = (flat: Record<string, string>) =>
+      unflatten(
+        Object.fromEntries(
+          Object.entries(flat).filter(([k]) => !isHiddenKey(k) && (includeSensitive || !isSensitiveKey(k))),
+        ),
+      );
     comparisonPairs.push({
       personKey,
       personName: newSub.full_name ?? oldSub.full_name ?? 'Unnamed Staff',
       nationalId: extractNationalId(newSub.raw_data) ?? extractNationalId(oldSub.raw_data),
-      oldSubmission: oldSub,
-      newSubmission: newSub,
+      oldSubmission: { ...oldSub, raw_data: visible(stateBeforeLatest) },
+      newSubmission: { ...newSub, raw_data: visible(state) },
       changes: latestPairChanges,
       totalSubmissions: ordered.length,
     });
@@ -263,12 +285,15 @@ export function computeOdkChangeHistory(
   });
 
   // Merge server-persisted change log rows (captures direct ODK entity edits too)
-  const seenSig = new Set(derived.map(d => `${d.personName.toLowerCase()}::${d.fieldKey}::${d.newValue ?? ''}`));
+  const leafOf = (k: string) => k.split('.').pop() ?? k;
+  const seenSig = new Set(derived.map(d => `${d.personName.toLowerCase()}::${leafOf(d.fieldKey)}::${d.newValue ?? ''}`));
+  const keyByName = new Map(derived.map(d => [d.personName.toLowerCase(), d.personKey]));
   for (const row of serverLogs) {
     if ((row.change_type === 'document_uploaded' || row.change_type === 'document_replaced') && !includeDocuments) {
       continue;
     }
-    const sig = `${(row.person_name ?? '').toLowerCase()}::${row.field_key}::${row.new_value ?? ''}`;
+    if (isHiddenKey(row.field_key) || (!includeSensitive && isSensitiveKey(row.field_key))) continue;
+    const sig = `${(row.person_name ?? '').toLowerCase()}::${leafOf(row.field_key)}::${row.new_value ?? ''}`;
     if (seenSig.has(sig)) continue;
     seenSig.add(sig);
     const formatted = formatOdkFieldName(row.field_key);
@@ -277,7 +302,9 @@ export function computeOdkChangeHistory(
       id: `srv:${row.id}`,
       recordSource: row.record_source,
       recordKey: row.record_key,
-      personKey: personName !== 'Unnamed Staff' ? `name:${personName.toLowerCase().replace(/\s+/g, ' ').trim()}` : `id:${row.record_key}`,
+      personKey:
+        keyByName.get(personName.toLowerCase()) ??
+        (personName !== 'Unnamed Staff' ? `name:${personName.toLowerCase().replace(/\s+/g, ' ').trim()}` : `id:${row.record_key}`),
       personName,
       fieldKey: row.field_key,
       fieldLabel: row.field_label || formatted.fieldLabel,

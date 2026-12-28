@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Loader2, Save, Search, Target, Upload, Download } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -33,6 +34,7 @@ export function OdkTargetManagerDialog({
   onSaved,
 }: OdkTargetManagerDialogProps) {
   const { toast } = useToast();
+  const qc = useQueryClient();
   const [hubFilter, setHubFilter] = useState('__all__');
   const [stateFilter, setStateFilter] = useState('__all__');
   const [search, setSearch] = useState('');
@@ -88,6 +90,8 @@ export function OdkTargetManagerDialog({
       return;
     }
     setSaving(true);
+    const queryKey = ['odk-field-team-targets', configId];
+    let previous: OdkTargetRecord[] | undefined;
     try {
       const payload: OdkTargetRecord[] = entries.map(([key, v]) => {
         const [state_id, locality_id] = key.split('::');
@@ -108,16 +112,29 @@ export function OdkTargetManagerDialog({
         updated_by: userId ?? null,
         updated_at: new Date().toISOString(),
       }));
+      await qc.cancelQueries({ queryKey });
+      previous = qc.getQueryData<OdkTargetRecord[]>(queryKey);
+      const changed = new Set(payload.map(r => `${r.state_id}::${r.locality_id}`));
+      qc.setQueryData<OdkTargetRecord[]>(queryKey, [
+        ...(previous ?? []).filter(r => !changed.has(`${r.state_id}::${r.locality_id}`)),
+        ...payload,
+      ]);
+      onOpenChange(false);
       const { error } = await supabase
         .from('odk_field_team_targets' as any)
-        .upsert(rows, { onConflict: 'config_id,state_id,locality_id' });
+        .upsert(rows, { onConflict: 'config_id,state_id,locality_id' })
+        .abortSignal(AbortSignal.timeout(20_000));
       if (error) throw error;
       toast({ title: 'Staffing targets saved', description: `Updated ${rows.length} locality target(s).` });
       setDrafts({});
       onSaved();
-      onOpenChange(false);
     } catch (e) {
-      toast({ title: 'Failed to save targets', description: (e as Error).message, variant: 'destructive' });
+      qc.setQueryData(queryKey, previous);
+      toast({
+        title: 'Targets were NOT saved',
+        description: `${(e as Error).message}. Your entries are kept: reopen Locality Targets and save again.`,
+        variant: 'destructive',
+      });
     } finally {
       setSaving(false);
     }
@@ -257,7 +274,8 @@ export function OdkTargetManagerDialog({
                         type="number"
                         inputMode="numeric"
                         min={0}
-                        value={v.total}
+                        value={v.total || ''}
+                        placeholder="0"
                         onFocus={e => e.currentTarget.select()}
                         onChange={e => updateDraft(l, 'total', e.target.value)}
                         className={`h-8 w-20 px-2 mx-auto text-center text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
@@ -270,7 +288,8 @@ export function OdkTargetManagerDialog({
                         type="number"
                         inputMode="numeric"
                         min={0}
-                        value={v.sup}
+                        value={v.sup || ''}
+                        placeholder="0"
                         onFocus={e => e.currentTarget.select()}
                         onChange={e => updateDraft(l, 'sup', e.target.value)}
                         className={`h-8 w-20 px-2 mx-auto text-center text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
@@ -283,7 +302,8 @@ export function OdkTargetManagerDialog({
                         type="number"
                         inputMode="numeric"
                         min={0}
-                        value={v.coord}
+                        value={v.coord || ''}
+                        placeholder="0"
                         onFocus={e => e.currentTarget.select()}
                         onChange={e => updateDraft(l, 'coord', e.target.value)}
                         className={`h-8 w-20 px-2 mx-auto text-center text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
@@ -296,7 +316,8 @@ export function OdkTargetManagerDialog({
                         type="number"
                         inputMode="numeric"
                         min={0}
-                        value={v.en}
+                        value={v.en || ''}
+                        placeholder="0"
                         onFocus={e => e.currentTarget.select()}
                         onChange={e => updateDraft(l, 'en', e.target.value)}
                         className={`h-8 w-20 px-2 mx-auto text-center text-sm font-semibold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${

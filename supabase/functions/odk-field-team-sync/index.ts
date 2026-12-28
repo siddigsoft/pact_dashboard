@@ -198,8 +198,26 @@ serve(async (req: Request) => {
   const isCron = Boolean(cronSecret && req.headers.get('x-cron-secret') === cronSecret);
   const isAttachmentAction = action === 'list_attachments' || action === 'download_attachment';
 
+  // 'refresh' is open to the public dashboard: it only pulls from ODK when the
+  // stored copy is older than 30s, and returns no data.
+  const isRefresh = action === 'refresh';
+  if (isRefresh) {
+    const cutoff = new Date(Date.now() - 30_000).toISOString();
+    // Atomic claim so simultaneous viewers trigger a single sync
+    const { data: claimed, error: claimErr } = await adminClient
+      .from('odk_sync_configs')
+      .update({ last_sync_at: new Date().toISOString() })
+      .eq('slug', 'field_team_2027')
+      .eq('auto_sync_enabled', true)
+      .or(`last_sync_at.is.null,last_sync_at.lt."${cutoff}"`)
+      .select('id');
+    if (claimErr || !claimed?.length || configSlug !== 'field_team_2027') {
+      return jsonResponse({ ok: true, refresh: true, synced: false });
+    }
+  }
+
   let callerUserId: string | null = null;
-  if (!isCron) {
+  if (!isCron && !isRefresh) {
     const authHeader = req.headers.get('Authorization') ?? '';
     const jwt = authHeader.replace(/^Bearer\s+/i, '');
     if (!jwt) return jsonResponse({ error: 'Authentication required.' }, 401);
@@ -329,7 +347,7 @@ serve(async (req: Request) => {
     .from('odk_sync_runs')
     .insert({
       config_id: config.id,
-      trigger_type: isCron ? 'scheduled' : action === 'test' ? 'test' : (body.triggerType ?? 'manual'),
+      trigger_type: isCron || isRefresh ? 'scheduled' : action === 'test' ? 'test' : (body.triggerType ?? 'manual'),
       triggered_by: callerUserId,
       status: 'running',
     })
@@ -435,7 +453,7 @@ serve(async (req: Request) => {
               const prev = prevByUuid.get(entityUuid);
               if (prev) {
                 for (const [k, newVal] of Object.entries(flat)) {
-                  if (ignoredKeysRe.test(k) || !newVal) continue;
+                  if (ignoredKeysRe.test(k) || /(^|_|\.)pin(_|$)|(^|\.)(label|submission_id)$/i.test(k) || !newVal) continue;
                   const oldVal = prev.flat[k] ?? null;
                   if (oldVal === newVal) continue;
                   const isDoc = docKeyRe.test(k) || mediaExtRe.test(newVal) || (oldVal ? mediaExtRe.test(oldVal) : false);
@@ -582,6 +600,8 @@ serve(async (req: Request) => {
         })
         .eq('id', runRow.id);
     }
+
+    if (isRefresh) return jsonResponse({ ok: true, refresh: true, synced: true });
 
     return jsonResponse({
       ok: true,

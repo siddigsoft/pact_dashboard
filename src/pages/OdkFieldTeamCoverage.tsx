@@ -68,6 +68,8 @@ import { OdkSyncSettingsDialog } from '@/components/field-ops/OdkSyncSettingsDia
 import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetConfigDialog';
 import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
 import { OdkUpdatesPanel } from '@/components/field-ops/OdkUpdatesPanel';
+import { enrichUpdateSubmissions } from '@/components/field-ops/odkUpdateForms';
+import { useOdkAutoRefresh } from '@/components/field-ops/useOdkAutoRefresh';
 import {
   computeOdkChangeHistory,
   getChangesForRecord,
@@ -359,8 +361,13 @@ function OdkDashboardInner({
     };
   }, [config?.id, migrationPending, qc]);
 
+  useOdkAutoRefresh(migrationPending ? undefined : config?.slug);
+
   const entities = entitiesQuery.data ?? [];
-  const submissions = submissionsQuery.data ?? [];
+  const submissions = useMemo(
+    () => enrichUpdateSubmissions(submissionsQuery.data ?? [], entitiesQuery.data ?? []),
+    [submissionsQuery.data, entitiesQuery.data],
+  );
   const rawPrimary = entities.length > 0 ? entities : submissions;
   const targets = targetsQuery.data ?? [];
   const effectiveHubs = useMemo(() => getEffectiveOdkHubs(config), [config]);
@@ -425,8 +432,8 @@ function OdkDashboardInner({
   );
 
   const changeHistory = useMemo(
-    () => computeOdkChangeHistory(submissionAnalysis.resolvedRecords, changeLogsQuery.data ?? [], canAccessDocuments),
-    [submissionAnalysis.resolvedRecords, changeLogsQuery.data, canAccessDocuments],
+    () => computeOdkChangeHistory(submissionAnalysis.resolvedRecords, changeLogsQuery.data ?? [], canAccessDocuments, !publicMode),
+    [submissionAnalysis.resolvedRecords, changeLogsQuery.data, canAccessDocuments, publicMode],
   );
 
   const hasActiveFilters =

@@ -45,9 +45,10 @@ export function OdkHubTargetConfigDialog({
   const [newHubName, setNewHubName] = useState('');
   const [saving, setSaving] = useState(false);
   const wasOpenRef = useRef(false);
+  const keepDraftRef = useRef(false);
 
   useEffect(() => {
-    if (open && !wasOpenRef.current) {
+    if (open && !wasOpenRef.current && !keepDraftRef.current) {
       setHubList(getEffectiveOdkHubs(config));
       setStateTargets({ ...(config?.state_targets ?? {}) });
     }
@@ -98,12 +99,17 @@ export function OdkHubTargetConfigDialog({
       return;
     }
     setSaving(true);
+    keepDraftRef.current = false;
+    const previous = config;
     try {
       const cleanedTargets: Record<string, number> = {};
       for (const [k, v] of Object.entries(stateTargets)) {
         const n = Math.max(0, Math.floor(Number(v) || 0));
         if (n > 0) cleanedTargets[k] = n;
       }
+      // Show the change at once, then save in the background
+      onSaved({ ...config, hub_config: hubList, state_targets: cleanedTargets });
+      onOpenChange(false);
       const { data: updatedRow, error } = await supabase
         .from('odk_sync_configs' as any)
         .update({
@@ -114,6 +120,7 @@ export function OdkHubTargetConfigDialog({
         })
         .eq('id', config.id)
         .select('*')
+        .abortSignal(AbortSignal.timeout(20_000))
         .maybeSingle();
       if (error) {
         if (String(error.message).includes('hub_config') || String(error.message).includes('state_targets')) {
@@ -129,9 +136,14 @@ export function OdkHubTargetConfigDialog({
         description: `Saved ${hubList.length} hub(s) and ${Object.keys(cleanedTargets).length} state target(s).`,
       });
       onSaved(updatedRow as unknown as OdkSyncConfig);
-      onOpenChange(false);
     } catch (e) {
-      toast({ title: 'Could not save configuration', description: (e as Error).message, variant: 'destructive' });
+      keepDraftRef.current = true;
+      onSaved(previous);
+      toast({
+        title: 'Hubs and targets were NOT saved',
+        description: `${(e as Error).message}. Your entries are kept: reopen Hubs & Targets and save again.`,
+        variant: 'destructive',
+      });
     } finally {
       setSaving(false);
     }
