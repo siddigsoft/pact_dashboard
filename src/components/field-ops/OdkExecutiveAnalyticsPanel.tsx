@@ -39,6 +39,8 @@ interface OdkExecutiveAnalyticsPanelProps {
   activeStateFilter: string;
   onSelectHub: (hubId: string) => void;
   onSelectState: (stateId: string) => void;
+  /** Hides banking, device and risk figures the anonymous feed does not carry. */
+  limited?: boolean;
 }
 
 const PIE_COLORS = ['#7c3aed', '#2563eb', '#059669', '#ea580c'];
@@ -121,6 +123,7 @@ export function OdkExecutiveAnalyticsPanel({
   activeStateFilter,
   onSelectHub,
   onSelectState,
+  limited = false,
 }: OdkExecutiveAnalyticsPanelProps) {
   const rolePieData = [
     { name: 'Supervisors', value: analysis.totals.supervisors },
@@ -419,6 +422,7 @@ export function OdkExecutiveAnalyticsPanel({
           )}
         </div>
 
+        {!limited && (
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
@@ -454,6 +458,7 @@ export function OdkExecutiveAnalyticsPanel({
             <p className="text-[11px] text-slate-400 py-4 text-center">No bank or mobile money providers recorded yet.</p>
           )}
         </div>
+        )}
       </div>
 
       {/* Reachability, Form Speed & Shared Device Audit (Section D + Metadata) */}
@@ -489,7 +494,7 @@ export function OdkExecutiveAnalyticsPanel({
             <Clock className="w-3.5 h-3.5 text-amber-600" />
             Submission Speed &amp; Device Integrity Audit
           </h3>
-          <div className="grid grid-cols-3 gap-2.5 text-center">
+          <div className={`grid ${limited ? 'grid-cols-2' : 'grid-cols-3'} gap-2.5 text-center`}>
             <div className="rounded-lg bg-slate-50 border border-slate-200 p-3">
               <p className="text-[10px] font-semibold uppercase text-slate-500">Avg Duration</p>
               <p className="text-lg font-bold text-slate-900 mt-0.5">
@@ -504,20 +509,20 @@ export function OdkExecutiveAnalyticsPanel({
                 {bi.formInsights.reachabilityAndAudit.speederRecords.length}
               </p>
             </div>
-            <div className="rounded-lg bg-indigo-50 border border-indigo-200/70 p-3">
+            {!limited && <div className="rounded-lg bg-indigo-50 border border-indigo-200/70 p-3">
               <p className="text-[10px] font-semibold uppercase text-indigo-800">Shared Devices</p>
               <p className="text-lg font-bold text-indigo-900 mt-0.5">
                 {bi.formInsights.reachabilityAndAudit.sharedDeviceGroups.length}
               </p>
-            </div>
+            </div>}
           </div>
-          <div className="flex items-center gap-2 text-[11px] text-slate-500 pt-1">
+          {!limited && <div className="flex items-center gap-2 text-[11px] text-slate-500 pt-1">
             <ShieldAlert className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span>
               COI Disclosures: <strong>{bi.formInsights.riskAndDeclarations.coiFlagged.length}</strong> · Vetting Flags:{' '}
               <strong>{bi.formInsights.riskAndDeclarations.vettingFlagged.length}</strong> (inspect in Readiness &amp; Quality)
             </span>
-          </div>
+          </div>}
         </div>
       </div>
     </div>

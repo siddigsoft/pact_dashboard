@@ -203,3 +203,17 @@ mtime_ms = 1798422528927
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/6748680d-cf81-432b-8cfe-208e73a59e12/1c43dc58-078b-456c-9294-17196b2bc8b7"
 storage_version_token = "1798422581543586"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "egW1E0g3EUTEBOsNk1RLH"
+uri = "file://supabase/migrations/20261230_odk_public_all_tabs.sql"
+type = "unspecified"
+title = "Public tabs script"
+description = "Run once in the Supabase SQL Editor"
+logical_id = "4cfd83ab-039a-4d78-9231-84777d0c5419"
+content_hash = "sha256:ea774f8c6438f339bdf44196d4022fa0c8f2d0d5dc80af1fe7d0278a614b73eb"
+size = 3711
+mtime_ms = 1798423021593
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/4cfd83ab-039a-4d78-9231-84777d0c5419/ee733cfc-d3bb-4805-8d46-e750499ee5d6"
+storage_version_token = "1798423111901126"
+content_type = "application/octet-stream"

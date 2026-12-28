@@ -6,6 +6,8 @@ import type { ResolvedPersonnelRecord } from './odkFieldTeamUtils';
 interface OdkReadinessQualityPanelProps {
   bi: OdkBiAnalytics;
   onInspectRecord: (rec: ResolvedPersonnelRecord) => void;
+  /** Totals only: no quality score, risk flags or record lists. */
+  limited?: boolean;
 }
 
 const SEV_STYLE: Record<DataQualityIssue['severity'], { cls: string; badge: string }> = {
@@ -14,7 +16,7 @@ const SEV_STYLE: Record<DataQualityIssue['severity'], { cls: string; badge: stri
   info: { cls: 'border-blue-200 bg-blue-50/60 text-blue-900', badge: 'bg-blue-100 text-blue-700' },
 };
 
-export function OdkReadinessQualityPanel({ bi, onInspectRecord }: OdkReadinessQualityPanelProps) {
+export function OdkReadinessQualityPanel({ bi, onInspectRecord, limited = false }: OdkReadinessQualityPanelProps) {
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(
     () => bi.dataQuality.issues.find(i => i.count > 0)?.id ?? null,
   );
@@ -24,7 +26,7 @@ export function OdkReadinessQualityPanel({ bi, onInspectRecord }: OdkReadinessQu
     <div className="space-y-5">
       {/* Compliance & Deployment Readiness Funnel */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className={`${limited ? 'lg:col-span-3' : 'lg:col-span-2'} rounded-xl border border-slate-200 bg-white p-5 shadow-sm space-y-4`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
@@ -60,7 +62,7 @@ export function OdkReadinessQualityPanel({ bi, onInspectRecord }: OdkReadinessQu
           </div>
         </div>
 
-        {/* Data Quality Health Card */}
+        {!limited && (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm flex flex-col justify-between gap-4">
           <div>
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Data Quality Score</h3>
@@ -100,6 +102,7 @@ export function OdkReadinessQualityPanel({ bi, onInspectRecord }: OdkReadinessQu
             </div>
           </div>
         </div>
+        )}
       </div>
 
       {/* 7-Declaration Compliance Breakdown (Section N) */}
@@ -113,9 +116,9 @@ export function OdkReadinessQualityPanel({ bi, onInspectRecord }: OdkReadinessQu
               Individual sign-off rates across PSEA, Data Protection, Integrity, Security, Accuracy, Verification, and Client Sharing.
             </p>
           </div>
-          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+          {!limited && <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
             COI: {bi.formInsights.riskAndDeclarations.coiFlagged.length} · Vetting: {bi.formInsights.riskAndDeclarations.vettingFlagged.length}
-          </span>
+          </span>}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {bi.formInsights.riskAndDeclarations.declarations.map(d => (
@@ -134,6 +137,7 @@ export function OdkReadinessQualityPanel({ bi, onInspectRecord }: OdkReadinessQu
       </div>
 
       {/* Interactive Data Quality Checks */}
+      {!limited && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="space-y-2">
           <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Automated Quality Checks</h3>
@@ -220,6 +224,7 @@ export function OdkReadinessQualityPanel({ bi, onInspectRecord }: OdkReadinessQu
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

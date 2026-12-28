@@ -68,6 +68,7 @@ import { OdkSyncSettingsDialog } from '@/components/field-ops/OdkSyncSettingsDia
 import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetConfigDialog';
 import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
 import { OdkUpdatesPanel } from '@/components/field-ops/OdkUpdatesPanel';
+import { OdkPublicUpdatesPanel, type PublicOdkRecord } from '@/components/field-ops/OdkPublicUpdatesPanel';
 import { enrichUpdateSubmissions } from '@/components/field-ops/odkUpdateForms';
 import { useOdkAutoRefresh } from '@/components/field-ops/useOdkAutoRefresh';
 import {
@@ -114,14 +115,14 @@ async function fetchPublicOdkRecords(kind: 'entities' | 'submissions'): Promise<
   return ((data ?? []) as any[]).map(row => ({
     ...row,
     source: kind === 'entities' ? ('entity' as const) : ('submission' as const),
-    full_name: null,
+    full_name: row.staff_no ? `Staff ${row.staff_no}` : 'Unlisted staff',
     phone: null,
     email: null,
   }));
 }
 
-// Tabs that show aggregates only; everything else is for managers
-const PUBLIC_VIEWS: SubView[] = ['overview', 'matrix'];
+// The anonymous feed cannot support exports for the other tabs
+const LIMITED_EXPORT_VIEWS: SubView[] = ['overview', 'matrix'];
 
 export default function OdkFieldTeamCoverage({ publicMode = false }: { publicMode?: boolean } = {}) {
   if (publicMode) {
@@ -174,10 +175,10 @@ function OdkDashboardInner({
   const limited = publicMode || !canManage;
 
   useEffect(() => {
-    if ((limited && !PUBLIC_VIEWS.includes(subView)) || (!canAccessDocuments && subView === 'documents')) {
+    if (!canAccessDocuments && subView === 'documents') {
       setSubView('overview');
     }
-  }, [canAccessDocuments, limited, subView]);
+  }, [canAccessDocuments, subView]);
   const [hubFilter, setHubFilter] = useState('__all__');
   const [stateFilter, setStateFilter] = useState('__all__');
   const [statusFilter, setStatusFilter] = useState<'__all__' | CoverageStatus>('__all__');
@@ -452,9 +453,13 @@ function OdkDashboardInner({
   );
 
   const changeHistory = useMemo(
-    () => computeOdkChangeHistory(submissionAnalysis.resolvedRecords, limited ? [] : changeLogsQuery.data ?? [], canAccessDocuments, !limited),
+    () => computeOdkChangeHistory(limited ? [] : submissionAnalysis.resolvedRecords, limited ? [] : changeLogsQuery.data ?? [], canAccessDocuments, !limited),
     [submissionAnalysis.resolvedRecords, changeLogsQuery.data, canAccessDocuments, limited],
   );
+
+  const publicUpdates = limited
+    ? (crossFilteredSubmissions as PublicOdkRecord[]).filter(r => (r.sections?.length ?? 0) > 0)
+    : [];
 
   const hasActiveFilters =
     hubFilter !== '__all__' ||
@@ -1023,15 +1028,15 @@ function OdkDashboardInner({
             {[
               { id: 'overview' as const, label: 'Overview & Map', icon: Globe2 },
               { id: 'analytics' as const, label: 'Deep Analytics', icon: TrendingUp },
-              { id: 'readiness' as const, label: `Readiness & Quality${bi.dataQuality.totalFlags > 0 ? ` (${bi.dataQuality.totalFlags})` : ''}`, icon: ShieldCheck },
+              { id: 'readiness' as const, label: `Readiness & Quality${!limited && bi.dataQuality.totalFlags > 0 ? ` (${bi.dataQuality.totalFlags})` : ''}`, icon: ShieldCheck },
               { id: 'matrix' as const, label: 'Hub & State Matrix', icon: BarChart3 },
               { id: 'roster' as const, label: `Personnel (${scopedAnalysis.resolvedRecords.length})`, icon: Users },
               { id: 'submissions' as const, label: `Submissions (${crossFilteredSubmissions.length})`, icon: FileText },
-              { id: 'updates' as const, label: `Updates (${changeHistory.comparisonPairs.length})`, icon: History },
+              { id: 'updates' as const, label: `Updates (${limited ? publicUpdates.length : changeHistory.comparisonPairs.length})`, icon: History },
               ...(canAccessDocuments
                 ? [{ id: 'documents' as const, label: `Documents (${documentCount})`, icon: FolderOpen }]
                 : []),
-            ].filter(t => !limited || PUBLIC_VIEWS.includes(t.id)).map(t => {
+            ].map(t => {
               const Icon = t.icon;
               const active = subView === t.id;
               return (
@@ -1051,7 +1056,7 @@ function OdkDashboardInner({
           </div>
 
           {/* Context-Aware Tab Export Buttons (matching header Excel / PDF style) */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {(!limited || LIMITED_EXPORT_VIEWS.includes(subView)) && <div className="flex items-center gap-1.5 shrink-0">
             <span className="hidden xl:inline text-[11px] font-medium text-slate-400 mr-0.5">
               Export {tabDisplayNames[subView]}:
             </span>
@@ -1080,7 +1085,7 @@ function OdkDashboardInner({
               <Download className="w-3.5 h-3.5 text-indigo-700" />
               PDF
             </Button>
-          </div>
+          </div>}
         </div>
 
         {/* Global Cross-Filters Row */}
@@ -1312,6 +1317,7 @@ function OdkDashboardInner({
       {/* VIEW 2: Deep BI Analytics */}
       {subView === 'analytics' && (
         <OdkExecutiveAnalyticsPanel
+          limited={limited}
           bi={bi}
           analysis={scopedAnalysis}
           leaderboard={globalBi.aoLeaderboard}
@@ -1324,7 +1330,7 @@ function OdkDashboardInner({
 
       {/* VIEW 3: Deployment Readiness & Data Quality */}
       {subView === 'readiness' && (
-        <OdkReadinessQualityPanel bi={bi} onInspectRecord={setSelectedRecord} />
+        <OdkReadinessQualityPanel bi={bi} onInspectRecord={setSelectedRecord} limited={limited} />
       )}
 
       {/* VIEW 4: Hub -> State -> Locality Gap Matrix */}
@@ -1512,14 +1518,14 @@ function OdkDashboardInner({
             <table className="w-full text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
                 <tr>
-                  <th className="text-left px-4 py-2.5 font-semibold">Full Name</th>
+                  <th className="text-left px-4 py-2.5 font-semibold">{limited ? 'Staff' : 'Full Name'}</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Area Office</th>
                   <th className="text-left px-3 py-2.5 font-semibold">State</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Locality</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Role</th>
                   <th className="text-center px-3 py-2.5 font-semibold">Readiness</th>
                   <th className="text-left px-3 py-2.5 font-semibold">{subView === 'submissions' ? 'Submitted' : 'Updated'}</th>
-                  <th className="text-right px-4 py-2.5 font-semibold">Record</th>
+                  {!limited && <th className="text-right px-4 py-2.5 font-semibold">Record</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1533,7 +1539,9 @@ function OdkDashboardInner({
                   </tr>
                 ) : (
                   filteredDirectory.slice(0, 300).map(rec => {
-                    const readiness = bi.readiness.byRecordId.get(rec.id);
+                    // Public rows show the person's readiness; submission ids differ from roster ids
+                    const person = limited ? entities.find(e => e.full_name === rec.full_name) : undefined;
+                    const readiness = bi.readiness.byRecordId.get(person?.id ?? rec.id);
                     const recChanges = getChangesForRecord(rec, changeHistory.changes, changeHistory.changesByPersonKey);
                     const hasDocUpdate = canAccessDocuments && recChanges.some(c => c.changeType === 'document_replaced' || c.changeType === 'document_uploaded');
                     return (
@@ -1572,7 +1580,7 @@ function OdkDashboardInner({
                         <td className="px-3 py-2.5 text-slate-500">
                           {rec.timestamp ? new Date(rec.timestamp).toLocaleDateString() : '—'}
                         </td>
-                        <td className="px-4 py-2.5 text-right">
+                        {!limited && <td className="px-4 py-2.5 text-right">
                           <button
                             type="button"
                             onClick={() => setSelectedRecord(rec)}
@@ -1580,7 +1588,7 @@ function OdkDashboardInner({
                           >
                             <Eye className="w-3.5 h-3.5" />View
                           </button>
-                        </td>
+                        </td>}
                       </tr>
                     );
                   })
@@ -1593,7 +1601,8 @@ function OdkDashboardInner({
       )}
 
       {/* VIEW 6B: Dedicated Updates (Old Data vs Updated Data) Tab */}
-      {subView === 'updates' && (
+      {subView === 'updates' && limited && <OdkPublicUpdatesPanel records={publicUpdates} />}
+      {subView === 'updates' && !limited && (
         <OdkUpdatesPanel
           changes={changeHistory.changes}
           comparisonPairs={changeHistory.comparisonPairs}
