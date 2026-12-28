@@ -1,0 +1,58 @@
+# One-time: replace the leaked server key with the one in the VPS_SSH_KEY secret.
+# Run from the Actions tab. Delete this file once it has succeeded.
+name: Rotate server key
+
+on:
+  workflow_dispatch:
+
+jobs:
+  rotate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout with history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Swap the server key
+        env:
+          NEW_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$NEW_KEY" ]; then echo "::error::Add the VPS_SSH_KEY secret first"; exit 1; fi
+          umask 077
+          trap 'rm -f /tmp/old_key /tmp/new_key' EXIT
+          printf '%s\n' "$NEW_KEY" | tr -d '\r' > /tmp/new_key
+
+          # The old key is still in this file's Git history (never printed)
+          for c in $(git log --format=%H -- .github/workflows/deploy.yml); do
+            git show "$c:.github/workflows/deploy.yml" \
+              | awk '/BEGIN OPENSSH PRIVATE KEY/{f=1} f{sub(/^[ \t]+/,""); print} f && /END OPENSSH PRIVATE KEY/{exit}' > /tmp/old_key
+            [ -s /tmp/old_key ] && break
+          done
+          [ -s /tmp/old_key ] || { echo "::error::Old key not found in history"; exit 1; }
+
+          NEW_PUB="$(ssh-keygen -y -f /tmp/new_key | awk '{print $1" "$2}') pact-deploy-actions"
+          NEW_BLOB="$(echo "$NEW_PUB" | awk '{print $2}')"
+          OLD_BLOB="$(ssh-keygen -y -f /tmp/old_key | awk '{print $2}')"
+          [ "$NEW_BLOB" != "$OLD_BLOB" ] || { echo "::error::VPS_SSH_KEY still holds the OLD key"; exit 1; }
+
+          HOST=209.38.78.38
+          run() { ssh -i "$1" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=30 "$2@$HOST" "$3"; }
+
+          echo "1. Adding the new key"
+          run /tmp/old_key deploy "f=~/.ssh/authorized_keys; cp -p \$f \$f.before-rotation; grep -qF '$NEW_BLOB' \$f || printf '\n%s\n' '$NEW_PUB' >> \$f"
+
+          echo "2. Checking the new key works"
+          run /tmp/new_key deploy true
+
+          echo "3. Removing the old key"
+          run /tmp/new_key deploy "f=~/.ssh/authorized_keys; grep -vF '$OLD_BLOB' \$f > \$f.tmp && cat \$f.tmp > \$f; rm -f \$f.tmp"
+
+          echo "4. Verifying"
+          run /tmp/new_key deploy true
+          if run /tmp/old_key deploy true 2>/dev/null; then echo "::error::The old key STILL works for deploy"; exit 1; fi
+          if run /tmp/old_key root true 2>/dev/null; then echo "::error::The old key also works for ROOT. Contact your server administrator now"; exit 1; fi
+          echo "Done: the old key no longer works."
+          echo "Keys now allowed for deploy: $(run /tmp/new_key deploy "grep -c '^ssh\|^ecdsa' ~/.ssh/authorized_keys")"
+          echo "Scheduled jobs for deploy: $(run /tmp/new_key deploy "crontab -l 2>/dev/null | grep -vc '^#' || true")"
