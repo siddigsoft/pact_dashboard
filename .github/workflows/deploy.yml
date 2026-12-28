@@ -10,6 +10,15 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Check the server key secret is set
+        run: |
+          if [ -z "$SSH_KEY" ]; then
+            echo "::error::Add the VPS_SSH_KEY secret under Settings > Secrets and variables > Actions"
+            exit 1
+          fi
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+
       - name: Checkout code
         uses: actions/checkout@v4
 
@@ -35,14 +44,7 @@ jobs:
         with:
           host: 209.38.78.38
           username: deploy
-          key: |
-            -----BEGIN OPENSSH PRIVATE KEY-----
-            b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
-            QyNTUxOQAAACDsHZyp7Dh6a5/4HF5NES28DX+A/+6j5+cVPKRDckPGQwAAAJjD7cU1w+3F
-            NQAAAAtzc2gtZWQyNTUxOQAAACDsHZyp7Dh6a5/4HF5NES28DX+A/+6j5+cVPKRDckPGQw
-            AAAEC1vOU+lUWcM2NmT4hRzQZTI3rhDcQhthO9CUrk0lkkrewdnKnsOHprn/gcXk0RLbwN
-            f4D/7qPn5xU8pENyQ8ZDAAAAE2dpdGh1Yi1hY3Rpb25zQHBhY3QBAg==
-            -----END OPENSSH PRIVATE KEY-----
+          key: ${{ secrets.VPS_SSH_KEY }}
           source: dist/
           target: /home/deploy/pact_dashboard/
           rm: true
@@ -61,11 +63,4 @@ jobs:
                find /home/deploy/pact_dashboard/dist -type f -exec chmod 644 {} \;"
           rm -f /tmp/deploy_key
         env:
-          SSH_KEY: |
-            -----BEGIN OPENSSH PRIVATE KEY-----
-            b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
-            QyNTUxOQAAACDsHZyp7Dh6a5/4HF5NES28DX+A/+6j5+cVPKRDckPGQwAAAJjD7cU1w+3F
-            NQAAAAtzc2gtZWQyNTUxOQAAACDsHZyp7Dh6a5/4HF5NES28DX+A/+6j5+cVPKRDckPGQw
-            AAAEC1vOU+lUWcM2NmT4hRzQZTI3rhDcQhthO9CUrk0lkkrewdnKnsOHprn/gcXk0RLbwN
-            f4D/7qPn5xU8pENyQ8ZDAAAAE2dpdGh1Yi1hY3Rpb25zQHBhY3QBAg==
-            -----END OPENSSH PRIVATE KEY-----
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
