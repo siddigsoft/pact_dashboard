@@ -185,6 +185,7 @@ serve(async (req: Request) => {
     triggerType?: 'manual' | 'scheduled' | 'test';
     instanceId?: string;
     filename?: string;
+    binary?: boolean;
     reviewState?: 'approved' | 'hasIssues' | 'rejected' | 'received';
   } = {};
   try {
@@ -337,6 +338,12 @@ serve(async (req: Request) => {
       const res = await fetch(fileUrl, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok) {
         return jsonResponse({ error: `Could not fetch attachment (${res.status}).` }, res.status);
+      }
+      // Pass the file straight through: large photos exceed the function's limits as base64
+      if (body.binary) {
+        return new Response(res.body, {
+          headers: { ...corsHeaders, 'Content-Type': 'application/octet-stream' },
+        });
       }
       const contentType = res.headers.get('content-type') || 'application/octet-stream';
       const bytes = new Uint8Array(await res.arrayBuffer());

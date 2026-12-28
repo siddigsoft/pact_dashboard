@@ -9,6 +9,19 @@ export interface CachedOdkAttachment {
 
 const attachmentBlobCache = new Map<string, CachedOdkAttachment>();
 const inFlightFetches = new Map<string, Promise<CachedOdkAttachment | null>>();
+const lastErrors = new Map<string, string>();
+
+const MIME_BY_EXT: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
+  heic: 'image/heic', pdf: 'application/pdf',
+};
+const TIMEOUT_MS = 60_000;
+
+function blobToAsset(blob: Blob, filename: string): CachedOdkAttachment {
+  const contentType = MIME_BY_EXT[filename.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+  const typed = new Blob([blob], { type: contentType });
+  return { objectUrl: URL.createObjectURL(typed), contentType, sizeBytes: typed.size };
+}
 
 function base64ToBlobUrl(base64: string, contentType: string): CachedOdkAttachment {
   const binary = atob(base64);
@@ -41,24 +54,36 @@ export async function fetchOdkAttachmentCached(params: {
   const inflight = inFlightFetches.get(params.docId);
   if (inflight) {
     const asset = await inflight;
-    return { asset, errorMessage: asset ? null : 'Could not load ODK document.' };
+    return { asset, errorMessage: asset ? null : lastErrors.get(params.docId) ?? 'Could not load ODK document.' };
   }
 
-  let capturedError: string | null = null;
   const promise = (async () => {
-    const { data, errorMessage } = await invokeOdkSyncFunction(supabase as any, {
-      action: 'download_attachment',
-      configSlug: params.configSlug,
-      instanceId: params.instanceId,
-      filename: params.filename,
-    });
-    if (errorMessage || !data?.base64) {
-      capturedError = errorMessage || 'Ensure the latest odk-field-team-sync Edge Function is deployed.';
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Never leave a download waiting forever
+    const { data, errorMessage } = await Promise.race([
+      invokeOdkSyncFunction(supabase as any, {
+        action: 'download_attachment',
+        configSlug: params.configSlug,
+        instanceId: params.instanceId,
+        filename: params.filename,
+        binary: true,
+      }),
+      new Promise<{ data: null; errorMessage: string }>(resolve => {
+        timer = setTimeout(() => resolve({ data: null, errorMessage: 'Timed out after 60 seconds.' }), TIMEOUT_MS);
+      }),
+    ]).finally(() => clearTimeout(timer));
+
+    // A newer function sends the file itself; an older one sends base64
+    const isFile = data instanceof Blob;
+    if (errorMessage || (!isFile && !data?.base64)) {
+      lastErrors.set(params.docId, errorMessage || 'ODK returned no file.');
       return null;
     }
-    const contentType = String(data.contentType || 'application/octet-stream');
-    const cached = base64ToBlobUrl(String(data.base64), contentType);
+    const cached = isFile
+      ? blobToAsset(data, params.filename)
+      : base64ToBlobUrl(String(data.base64), String(data.contentType || 'application/octet-stream'));
     attachmentBlobCache.set(params.docId, cached);
+    lastErrors.delete(params.docId);
     return cached;
   })().finally(() => {
     inFlightFetches.delete(params.docId);
@@ -66,7 +91,11 @@ export async function fetchOdkAttachmentCached(params: {
 
   inFlightFetches.set(params.docId, promise);
   const asset = await promise;
-  return { asset, errorMessage: asset ? null : capturedError };
+  return { asset, errorMessage: asset ? null : lastErrors.get(params.docId) ?? null };
+}
+
+export function getOdkAttachmentError(docId: string): string | null {
+  return lastErrors.get(docId) ?? null;
 }
 
 export function formatAttachmentBytes(bytes: number): string {

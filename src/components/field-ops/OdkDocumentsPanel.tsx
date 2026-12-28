@@ -31,6 +31,7 @@ import {
   fetchOdkAttachmentCached,
   formatAttachmentBytes,
   getCachedOdkAttachment,
+  getOdkAttachmentError,
   type CachedOdkAttachment,
 } from './odkAttachmentCache';
 import { saveAs } from 'file-saver';
@@ -62,6 +63,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
   const [rotation, setRotation] = useState(0);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
+  const [brokenIds, setBrokenIds] = useState<Set<string>>(new Set());
   const [zipJob, setZipJob] = useState<{ key: string; done: number; total: number } | null>(null);
 
   const docs = useMemo(() => {
@@ -154,8 +156,10 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
 
   // Auto-prefetch thumbnails for visible image cards (4 concurrent) so cards & preview are instant
   useEffect(() => {
+    // Leave the connection to the ZIP while it is being prepared
+    if (zipJob) return;
     const toPrefetch = filtered
-      .filter(d => d.kind === 'image' && !getCachedOdkAttachment(d.id))
+      .filter(d => d.kind === 'image' && !getCachedOdkAttachment(d.id) && !getOdkAttachmentError(d.id))
       .slice(0, 48);
     if (toPrefetch.length === 0) return;
 
@@ -172,7 +176,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
     return () => {
       cancelled = true;
     };
-  }, [filtered, loadAttachment]);
+  }, [filtered, loadAttachment, zipJob]);
 
   // Keyboard navigation inside lightbox
   useEffect(() => {
@@ -247,7 +251,11 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
       if (failed.length > 0) {
         toast({
           title: `${failed.length} of ${list.length} file(s) could not be downloaded`,
-          description: failed.slice(0, 3).join(' · '),
+          description: list
+            .filter(d => getOdkAttachmentError(d.id))
+            .slice(0, 3)
+            .map(d => `${d.formatted.fieldLabel}: ${getOdkAttachmentError(d.id)}`)
+            .join(' · '),
           variant: 'destructive',
         });
       }
@@ -406,14 +414,19 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
                     canPreview ? 'cursor-pointer' : 'cursor-default'
                   }`}
                 >
-                  {doc.kind === 'image' && cached ? (
+                  {doc.kind === 'image' && cached && brokenIds.has(doc.id) ? (
+                    <span className="px-3 text-center text-[11px] font-medium text-slate-500">
+                      This picture can't be shown here. Download it to check.
+                    </span>
+                  ) : doc.kind === 'image' && cached ? (
                     <img
                       src={cached.objectUrl}
-                      alt={doc.formatted.fieldLabel}
+                      alt=""
+                      onError={() => setBrokenIds(prev => new Set(prev).add(doc.id))}
                       className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                     />
                   ) : doc.kind === 'image' && failedIds.has(doc.id) ? (
-                    <span className="px-3 text-center text-[11px] font-medium text-red-600">Preview failed. Click to retry.</span>
+                    <span className="px-3 text-center text-[11px] font-medium text-red-600">Preview failed: {getOdkAttachmentError(doc.id) ?? 'unknown reason'} Click to retry.</span>
                   ) : doc.kind === 'image' ? (
                     <div className="flex flex-col items-center gap-1.5 text-slate-400">
                       <Loader2 className="w-5 h-5 animate-spin text-teal-600" />

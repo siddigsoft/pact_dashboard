@@ -9,6 +9,7 @@ vi.mock('./odkAttachmentCache', () => ({
       ? { asset: null, errorMessage: 'no' }
       : { asset: { objectUrl: 'data:text/plain,hello', contentType: 'image/jpeg', sizeBytes: 5 }, errorMessage: null },
   getCachedOdkAttachment: () => null,
+  getOdkAttachmentError: () => null,
   formatAttachmentBytes: () => '',
 }));
 const toast = vi.fn();
