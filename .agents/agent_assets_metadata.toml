@@ -161,3 +161,17 @@ mtime_ms = 1798415721575
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/b1805dc3-23c2-4f92-b3db-2a1da3942f7f/907403fa-ecef-450f-a9bb-e5cdfafd002b"
 storage_version_token = "1798415727201261"
 content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+[[outputs]]
+id = "lwQ0KCPtblpjwu2beB0UB"
+uri = "file://docs/PACT_BD_Review_Reminder.ics"
+type = "unspecified"
+title = "Reminder: discuss the CRM and BD review"
+description = "Calendar file for Monday 28 December at 10:00; open it to add the reminder to your calendar"
+logical_id = "864ec00d-7b8c-443e-bc12-8437160e143b"
+content_hash = "sha256:24ff1ea437c6ee5e61051401a1ac16331563a90eb5144ba185fa8fde5e1e5029"
+size = 441
+mtime_ms = 1798420785754
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/864ec00d-7b8c-443e-bc12-8437160e143b/07535d33-8e0c-44e5-8053-1d1484a9f08d"
+storage_version_token = "1798420792896978"
+content_type = "application/octet-stream"
