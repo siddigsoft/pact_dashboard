@@ -151,15 +151,20 @@ async function discoverEntityListName(baseUrl: string, projectId: number, formId
   return null;
 }
 
-async function fetchAllOdataPages(initialUrl: string, token: string, maxPages = 40): Promise<Record<string, unknown>[]> {
+// `complete` is true only when every record ODK counted was received; nothing is removed otherwise
+async function fetchAllOdataPages(initialUrl: string, token: string, maxPages = 40): Promise<{ rows: Record<string, unknown>[]; complete: boolean }> {
   const rows: Record<string, unknown>[] = [];
-  let nextUrl: string | null = initialUrl;
+  let total: number | null = null;
+  let nextUrl: string | null = `${initialUrl}&$count=true`;
   for (let page = 0; page < maxPages && nextUrl; page++) {
-    const payload = await odkGetJson<{ value?: Record<string, unknown>[]; '@odata.nextLink'?: string }>(nextUrl, token);
-    if (Array.isArray(payload.value)) rows.push(...payload.value);
+    const payload: { value?: Record<string, unknown>[]; '@odata.nextLink'?: string; '@odata.count'?: number } =
+      await odkGetJson(nextUrl, token);
+    if (!Array.isArray(payload.value)) return { rows, complete: false };
+    rows.push(...payload.value);
+    if (total === null && typeof payload['@odata.count'] === 'number') total = payload['@odata.count'];
     nextUrl = payload['@odata.nextLink'] ?? null;
   }
-  return rows;
+  return { rows, complete: !nextUrl && total !== null && rows.length >= total };
 }
 
 serve(async (req: Request) => {
@@ -428,6 +433,9 @@ serve(async (req: Request) => {
 
     let entitiesSynced = 0;
     let submissionsSynced = 0;
+    let removed = 0;
+    // Every record still in ODK was just saved with a newer synced_at; older ones were deleted in ODK
+    const staleBefore = new Date(startedAt).toISOString();
     const warnings: string[] = [];
     let formNote = 'form wording up to date';
 
@@ -462,7 +470,7 @@ serve(async (req: Request) => {
         if (!config.sync_entities || !entityListName) return;
         try {
           const entitiesUrl = `${baseUrl}/v1/projects/${projectId}/datasets/${encodeURIComponent(entityListName)}.svc/Entities?$top=500`;
-          const [rawEntities, prevEntitiesRes] = await Promise.all([
+          const [{ rows: rawEntities, complete }, prevEntitiesRes] = await Promise.all([
             fetchAllOdataPages(entitiesUrl, token!),
             adminClient
               .from('odk_field_team_entities')
@@ -556,6 +564,28 @@ serve(async (req: Request) => {
           }
 
           entitiesSynced = mappedEntities.length;
+
+          if (!complete) {
+            warnings.push('Entity List warning: incomplete list from ODK, nothing was removed');
+          } else {
+            const { data: gone, error: delErr } = await adminClient
+              .from('odk_field_team_entities')
+              .delete()
+              .eq('config_id', config.id)
+              .lt('synced_at', staleBefore)
+              .select('entity_uuid');
+            if (delErr) throw delErr;
+            removed += gone?.length ?? 0;
+            const uuids = (gone ?? []).map((g: { entity_uuid: string }) => g.entity_uuid);
+            for (let i = 0; i < uuids.length; i += 100) {
+              await adminClient
+                .from('odk_field_team_change_log')
+                .delete()
+                .eq('config_id', config.id)
+                .eq('record_source', 'entity')
+                .in('record_key', uuids.slice(i, i + 100));
+            }
+          }
         } catch (e) {
           warnings.push(`Entity List sync warning: ${(e as Error).message}`);
         }
@@ -566,7 +596,7 @@ serve(async (req: Request) => {
         if (!config.sync_submissions) return;
         try {
           const subUrl = `${baseUrl}/v1/projects/${projectId}/forms/${encodeURIComponent(formId)}.svc/Submissions?$top=500`;
-          const rawSubs = await fetchAllOdataPages(subUrl, token!);
+          const { rows: rawSubs, complete } = await fetchAllOdataPages(subUrl, token!);
           const nowIso = new Date().toISOString();
           const mappedSubs = rawSubs
             .map(row => {
@@ -604,6 +634,19 @@ serve(async (req: Request) => {
             if (upErr) throw upErr;
           }
           submissionsSynced = mappedSubs.length;
+
+          if (!complete) {
+            warnings.push('Submissions warning: incomplete list from ODK, nothing was removed');
+          } else {
+            const { data: gone, error: delErr } = await adminClient
+              .from('odk_field_team_submissions')
+              .delete()
+              .eq('config_id', config.id)
+              .lt('synced_at', staleBefore)
+              .select('instance_id');
+            if (delErr) throw delErr;
+            removed += gone?.length ?? 0;
+          }
         } catch (e) {
           warnings.push(`Submissions sync warning: ${(e as Error).message}`);
         }
@@ -614,7 +657,7 @@ serve(async (req: Request) => {
     const finalStatus = warnings.length > 0 ? 'partial' : 'success';
     const summaryMsg = warnings.length > 0
       ? warnings.join(' | ')
-      : `Synced ${entitiesSynced} roster entities and ${submissionsSynced} submissions in ${(durationMs / 1000).toFixed(1)}s · ${formNote}`;
+      : `Synced ${entitiesSynced} roster entities and ${submissionsSynced} submissions in ${(durationMs / 1000).toFixed(1)}s${removed ? ` · removed ${removed} deleted in ODK` : ''} · ${formNote}`;
 
     await adminClient
       .from('odk_sync_configs')
