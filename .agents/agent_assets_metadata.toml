@@ -245,3 +245,17 @@ mtime_ms = 1798638143499
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/cb1850c0-6e67-4bed-933f-e0b4df81b66c/17ae44d1-1acb-4773-b008-deadddb03acf"
 storage_version_token = "1798638144690752"
 content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+[[outputs]]
+id = "Q4Tw-9eASlm9iWRL_IDf4"
+uri = "file://exports/PACT_BD_Testing_Guide.docx"
+type = "word_document"
+title = "PACT BD Pipeline Testing Guide"
+description = "Step-by-step test of the BD Pipeline with expected results and Pass/Fail columns"
+logical_id = "b9928e92-e625-4e60-a073-87e460c9083c"
+content_hash = "sha256:51abccb5d4cd13e3ff10d4a55a13565943c3983fef0a0ebcf4979ae25369ef2e"
+size = 15312
+mtime_ms = 1798662224676
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/b9928e92-e625-4e60-a073-87e460c9083c/f7aaa71e-5719-46d9-87be-ac5f750d4d78"
+storage_version_token = "1798662233105987"
+content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
