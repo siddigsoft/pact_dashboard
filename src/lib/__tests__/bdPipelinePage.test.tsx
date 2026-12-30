@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { DEFAULT_BD_CONFIG } from '../bd/settings';
 
+globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 const bid = {
   id: 'b1', bd_no: 1, status: 'smt_review', title: 'Sample bid', client_name: 'Client', category: 'RFP', priority: 'High',
   deadline: '2099-01-05T10:00:00Z', deadline_offset: '+02:00', form: {}, tasks: [], conditions: [], version: 1, score: 100, rag: 'green',

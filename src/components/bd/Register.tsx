@@ -8,7 +8,7 @@ import { exportToExcel } from '@/utils/report-export';
 import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import type { BdData } from './data';
 
-const row = (b: Bid) => ({
+export const registerRow = (b: Bid) => ({
   'BD No.': b.bd_no, Category: b.category ?? '', Objective: b.objective ?? '', 'Client / market': b.client_name ?? '',
   Opportunity: b.title, 'Go/No-Go': goLabel(b), Priority: b.priority ?? '', 'Task responsible': b.task_responsible ?? '',
   'Supporting team': b.supporting_team ?? '', 'Start date': b.start_date ?? '',
@@ -22,8 +22,8 @@ export function Register({ data, canEdit, open, create }: {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const rows = data.bids.filter(b => (!status || b.status === status)
-    && Object.values(row(b)).join(' ').toLowerCase().includes(search.trim().toLowerCase()));
-  const columns = Object.keys(row({ tasks: [] } as unknown as Bid)) as (keyof ReturnType<typeof row>)[];
+    && Object.values(registerRow(b)).join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  const columns = Object.keys(registerRow({ tasks: [] } as unknown as Bid)) as (keyof ReturnType<typeof registerRow>)[];
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
@@ -33,7 +33,7 @@ export function Register({ data, canEdit, open, create }: {
           {Object.entries(STATUS_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
         <ReportExportGate resource="crm">
-          <Button type="button" variant="outline" disabled={!rows.length} onClick={() => exportToExcel(rows.map(row), 'BD Pipeline', 'BD_pipeline.xlsx')}><Download className="h-4 w-4 mr-1" /> Excel</Button>
+          <Button type="button" variant="outline" disabled={!rows.length} onClick={() => exportToExcel(rows.map(registerRow), 'BD Pipeline', 'BD_pipeline.xlsx')}><Download className="h-4 w-4 mr-1" /> Excel</Button>
         </ReportExportGate>
         {canEdit && <Button type="button" onClick={create}><Plus className="h-4 w-4 mr-1" /> New opportunity</Button>}
       </div>
@@ -42,7 +42,7 @@ export function Register({ data, canEdit, open, create }: {
           <thead className="bg-muted text-left"><tr>{columns.map(c => <th key={c} className="p-2">{c}</th>)}</tr></thead>
           <tbody>
             {rows.map(b => {
-              const values = row(b);
+              const values = registerRow(b);
               const days = daysLeft(b);
               const urgent = OPEN.includes(b.status) && days !== null && days <= 14;
               return (
