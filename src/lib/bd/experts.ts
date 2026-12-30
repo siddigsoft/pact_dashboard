@@ -10,6 +10,13 @@ export interface Expert {
 export interface ExpertFile { id: string; expert_id: string; kind: 'cv' | 'certificate' | 'letter'; path: string; name: string; uploaded_at: string }
 export const RELATIONSHIPS = { staff: 'PACT staff', consortium: 'Consortium', external: 'External' } as const;
 export const SYSTEM_CV = 'CV created in PACT';
+/** The repeating tables on an expert record: columns are [key, label, input type]. */
+export const EXPERT_LISTS: { key: 'languages' | 'education' | 'employment' | 'assignments'; title: string; columns: [string, string, string?][] }[] = [
+  { key: 'languages', title: 'Languages', columns: [['language', 'Language'], ['speaking', 'Speaking level'], ['reading', 'Reading level'], ['writing', 'Writing level']] },
+  { key: 'education', title: 'Education', columns: [['degree', 'Degree or diploma'], ['institution', 'Institution'], ['year', 'Year']] },
+  { key: 'employment', title: 'Employment record', columns: [['from', 'From', 'month'], ['to', 'To (empty if current)', 'month'], ['employer', 'Employer'], ['position', 'Position'], ['country', 'Country'], ['duties', 'Main duties']] },
+  { key: 'assignments', title: 'Relevant assignments', columns: [['name', 'Assignment'], ['year', 'Year'], ['client', 'Client'], ['location', 'Country'], ['role', 'Role'], ['description', 'What they did']] },
+];
 
 export interface TenderEntry { bid: Bid; position: string; role: string; cv: string; state: string; live: boolean }
 

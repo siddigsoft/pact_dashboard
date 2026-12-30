@@ -9,21 +9,17 @@ import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import { useToast } from '@/hooks/use-toast';
 import { exportToExcel } from '@/utils/report-export';
 import {
-  RELATIONSHIPS, cvStatus, duplicatesOf, filterExperts, latestCv, overlapping, tenderHistory,
+  EXPERT_LISTS, RELATIONSHIPS, cvStatus, duplicatesOf, filterExperts, latestCv, overlapping, tenderHistory,
   type Expert, type ExpertFile, type ExpertFilter,
 } from '@/lib/bd/experts';
 import { downloadCv, type CvStyle } from '@/lib/bd/cv';
-import { statusLabel, type Row } from '@/lib/bd/bids';
+import { buildExpertTemplate, readExpertTemplate } from '@/lib/bd/expertTemplate';
+import { downloadBook } from '@/lib/bd/template';
+import { statusLabel, todayIso, type Row } from '@/lib/bd/bids';
 import { db, type BdData } from './data';
 
 const BLANK: Partial<Expert> = { full_name: '', languages: [], education: [], employment: [], assignments: [], relationship: 'external' };
 const KINDS = { cv: 'CV', certificate: 'Certificate', letter: 'Agreement or commitment letter' } as const;
-const LISTS: { key: 'languages' | 'education' | 'employment' | 'assignments'; title: string; columns: [string, string, string?][] }[] = [
-  { key: 'languages', title: 'Languages', columns: [['language', 'Language'], ['speaking', 'Speaking level'], ['reading', 'Reading level'], ['writing', 'Writing level']] },
-  { key: 'education', title: 'Education', columns: [['degree', 'Degree or diploma'], ['institution', 'Institution'], ['year', 'Year']] },
-  { key: 'employment', title: 'Employment record', columns: [['from', 'From', 'month'], ['to', 'To (empty if current)', 'month'], ['employer', 'Employer'], ['position', 'Position'], ['country', 'Country'], ['duties', 'Main duties']] },
-  { key: 'assignments', title: 'Relevant assignments', columns: [['name', 'Assignment'], ['year', 'Year'], ['client', 'Client'], ['location', 'Country'], ['role', 'Role'], ['description', 'What they did']] },
-];
 
 export function Experts({ data, canEdit, selected, select: choose, openBid, reload }: {
   data: BdData; canEdit: boolean; selected: string | null; select: (id: string | null) => void; openBid: (id: string) => void; reload: () => Promise<void>;
@@ -237,6 +233,36 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<Expert>) => setV(x => ({ ...x, ...patch }));
   const similar = duplicatesOf(v, data.experts ?? []);
+  const [imported, setImported] = useState<{ file: string; warnings: string[] } | null>(null);
+  const [reading, setReading] = useState(false);
+  const getTemplate = async () => {
+    try {
+      // Dated, so a new download is not mistaken for an older copy
+      const file = `PACT_expert_template_${todayIso()}_${new Date().toTimeString().slice(0, 5).replace(':', '')}.xlsx`;
+      await downloadBook(await buildExpertTemplate(), file);
+      toast({ title: 'Template downloaded', description: `Look in your Downloads folder for ${file}.`, variant: 'success' });
+    } catch (e) {
+      toast({ title: 'Could not create the template', description: (e as Error).message, variant: 'destructive' });
+    }
+  };
+  const importFile = async (file: File) => {
+    setReading(true);
+    try {
+      const { default: ExcelJS } = await import('exceljs');
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(await file.arrayBuffer()).catch(() => { throw new Error('Choose an Excel file (.xlsx).'); });
+      const result = readExpertTemplate(book);
+      if (v.full_name?.trim() && !confirm('Replace what is in the form with the contents of this file? Fields left empty in the file are kept.')) return;
+      set(result.expert);
+      if (result.dob) setDob(result.dob);
+      setImported({ file: file.name, warnings: result.warnings });
+      toast({ title: 'File read into the form', description: 'Check the details, then save.', variant: 'success' });
+    } catch (e) {
+      toast({ title: 'Could not import', description: (e as Error).message, variant: 'destructive' });
+    } finally {
+      setReading(false);
+    }
+  };
   const field = (key: keyof Expert, label: string, type = 'text') => (
     <label className="block space-y-1 text-xs font-medium">{label}
       <Input type={type} value={(v[key] as string | number) ?? ''} onChange={e => set({ [key]: e.target.value === '' ? null : type === 'number' ? Number(e.target.value) : e.target.value })} />
@@ -261,6 +287,24 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
     <div className="space-y-4">
       <Button type="button" variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="mr-1 h-4 w-4" />Back</Button>
       <h2 className="text-lg font-bold">{expert ? `Edit ${expert.full_name}` : 'New expert'}</h2>
+      {!expert && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-teal-200 bg-teal-50/60 p-3 dark:border-teal-900 dark:bg-teal-950/40">
+          <FileSpreadsheet className="h-5 w-5 text-teal-700" />
+          <p className="min-w-[220px] flex-1 text-xs"><b className="block text-sm">Fill it in Excel instead</b>Get the template, fill it for one expert, then import it. You check the form before anything is saved.</p>
+          <Button type="button" size="sm" variant="outline" onClick={() => void getTemplate()}><FileSpreadsheet className="mr-1 h-4 w-4" />Get Excel template</Button>
+          <label className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-full bg-[#0F2041] px-4 text-xs font-semibold text-white hover:bg-[#1D3461]">
+            {reading ? <Spinner /> : <Upload className="h-4 w-4" />}{reading ? 'Reading the file…' : 'Import from Excel'}
+            <input type="file" aria-label="Import from Excel" accept=".xlsx" className="sr-only" disabled={reading}
+              onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void importFile(file); }} />
+          </label>
+        </div>
+      )}
+      {imported && (
+        <div className={`rounded-xl border p-3 text-xs ${imported.warnings.length ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/30' : 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30'}`} role="status">
+          <p className="font-semibold">{imported.file}: {imported.warnings.length ? `imported, with ${imported.warnings.length} thing(s) to check` : 'imported'}. Not saved yet.</p>
+          {imported.warnings.map(w => <p key={w}>• {w}</p>)}
+        </div>
+      )}
       {similar.length > 0 && <p className="flex items-center gap-1 text-sm text-amber-700"><AlertTriangle className="h-4 w-4" />Possible duplicate: {similar.map(s => s.full_name).join(', ')}</p>}
       <Block title="Identity and relationship" icon={IdCard}>
         <div className="grid gap-3 md:grid-cols-3">
@@ -280,7 +324,7 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
           {long('specialisations', 'Specialisations')}{long('qualifications', 'Key qualifications')}{long('countries', 'Countries worked in')}{long('memberships', 'Professional memberships')}
         </div>
       </Block>
-      {LISTS.map(({ key, title, columns }) => {
+      {EXPERT_LISTS.map(({ key, title, columns }) => {
         const rows: Row[] = v[key] ?? [];
         return (
           <Block key={key} title={title} icon={key === 'employment' ? Briefcase : GraduationCap}>

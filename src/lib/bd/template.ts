@@ -7,8 +7,8 @@ export const OFFSETS: [string, string][] = [['+02:00', 'Sudan / CAT (UTC+2)'], [
 export const SUBMISSION_TYPES = ['Proposal', 'EOI'];
 export const AFFILIATIONS = ['PACT', 'Consortium', 'Expert'];
 const YES_NO = ['Yes', 'No'];
-const NAVY = 'FF0F2041';
-const INPUT = 'FFFFF8E1';
+export const NAVY = 'FF0F2041';
+export const INPUT = 'FFFFF8E1';
 
 type ListKey = keyof BdConfig['lists'] | 'submission' | 'zones' | 'yesno' | 'affiliations' | 'clients' | 'people' | 'teams';
 type Kind = 'text' | 'date' | 'time' | 'number' | 'long' | 'yesno';
@@ -78,6 +78,17 @@ const TABLES: { key: TableKey; rows: number; columns: Column[] }[] = [
   { key: 'writing', rows: 8, columns: [{ key: 'name', label: 'Name', list: 'people' }, { key: 'section', label: 'Section' }, { key: 'deadline', label: 'Deadline', date: true }, { key: 'affiliation', label: 'PACT / consortium / expert', list: 'affiliations' }] },
 ];
 
+/** Saves a workbook to the user's Downloads folder. */
+export async function downloadBook(book: Workbook, file: string) {
+  const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  const link = Object.assign(document.createElement('a'), { href: url, download: file });
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  // Some browsers start the download after the click returns
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
 export interface TemplateContext { config: BdConfig; clients: string[]; people: string[] }
 
 function listValues({ config, clients, people }: TemplateContext): Record<ListKey, string[]> {
@@ -87,8 +98,8 @@ function listValues({ config, clients, people }: TemplateContext): Record<ListKe
   };
 }
 
-const box = { style: 'thin' as const, color: { argb: 'FFD0D5DD' } };
-const solid = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
+export const box = { style: 'thin' as const, color: { argb: 'FFD0D5DD' } };
+export const solid = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
 
 export async function buildTemplate(context: TemplateContext): Promise<Workbook> {
   const { default: ExcelJS } = await import('exceljs');
@@ -219,13 +230,13 @@ function raw(value: unknown): string | number | Date {
   return raw(v.result);
 }
 /** A heading or label as typed, without the required mark. */
-const name = (value: unknown) => text(value).replace(/\s*\*$/, '').toLowerCase();
-const text = (value: unknown) => {
+export const name = (value: unknown) => text(value).replace(/\s*\*$/, '').toLowerCase();
+export const text = (value: unknown) => {
   const v = raw(value);
   return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).trim();
 };
 
-function dateValue(value: unknown): string | null {
+export function dateValue(value: unknown): string | null {
   const s = text(value);
   if (!s) return '';
   const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);

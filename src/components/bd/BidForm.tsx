@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import { latestCv } from '@/lib/bd/experts';
-import { AFFILIATIONS, OFFSETS, SUBMISSION_TYPES, buildTemplate, readTemplate, type TemplateContext } from '@/lib/bd/template';
+import { AFFILIATIONS, OFFSETS, SUBMISSION_TYPES, buildTemplate, downloadBook, readTemplate, type TemplateContext } from '@/lib/bd/template';
 import { approvalsNeeded, deadlineLocal, ownerLabel, scoreBid, suggestTasks, todayIso, daysLeft, type Bid, type BidFormData, type Criterion, type Row } from '@/lib/bd/bids';
 import { BD_ROLES, FIXED_REQUIRED, criteriaFor, mergeBdConfig, missingRequired } from '@/lib/bd/settings';
 import { Attachments } from './Attachments';
@@ -101,15 +101,9 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
       // Someone may have changed the settings since this page was opened
       const { data: saved } = await db.from('bd_settings').select('config').eq('id', 1).maybeSingle();
       const book = await buildTemplate({ ...context(), config: saved ? mergeBdConfig(saved.config) : config });
-      const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       // Dated, so a new download is not mistaken for an older copy
       const file = `PACT_BD_template_${todayIso()}_${new Date().toTimeString().slice(0, 5).replace(':', '')}.xlsx`;
-      const link = Object.assign(document.createElement('a'), { href: url, download: file });
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      // Some browsers start the download after the click returns
-      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      await downloadBook(book, file);
       toast({ title: 'Template downloaded', description: `Look in your Downloads folder for ${file}.`, variant: 'success' });
     } catch (e) {
       toast({ title: 'Could not create the template', description: (e as Error).message, variant: 'destructive' });

@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+import ExcelJS from 'exceljs';
+import { buildExpertTemplate, readExpertTemplate } from '../bd/expertTemplate';
+
+async function roundTrip(fill: (sheet: ExcelJS.Worksheet, at: (label: string) => number) => void) {
+  const book = await buildExpertTemplate();
+  const sheet = book.getWorksheet('New expert')!;
+  fill(sheet, label => {
+    let found = 0;
+    sheet.eachRow((row, n) => { if (!found && String(row.getCell(1).value).replace(/ \*$/, '') === label) found = n; });
+    if (!found) throw new Error(`No row ${label}`);
+    return found;
+  });
+  const opened = new ExcelJS.Workbook();
+  await opened.xlsx.load(await book.xlsx.writeBuffer() as ArrayBuffer);
+  return readExpertTemplate(opened);
+}
+
+describe('expert Excel template', () => {
+  it('brings every section back into the form', async () => {
+    const result = await roundTrip((sheet, at) => {
+      const one = (label: string, value: ExcelJS.CellValue) => { sheet.getCell(at(label), 2).value = value; };
+      const table = (title: string, values: ExcelJS.CellValue[]) => values.forEach((v, i) => { sheet.getCell(at(title) + 2, i + 1).value = v; });
+      one('Full name', 'Sample Expert');
+      one('Phone', '+249 0912');
+      one('Date of birth', new Date('1985-04-23T00:00:00Z'));
+      one('Relationship', 'PACT staff');
+      one('Years of experience', 12);
+      one('Key qualifications', 'Evaluation');
+      table('Languages', ['Arabic', 'Fluent', 'Fluent', 'Good']);
+      table('Education', ['MSc', 'Sample University', 2010]);
+      table('Employment record', ['2019-3', 'present', 'Sample Org', 'Lead', 'Sudan', 'Surveys']);
+      table('Relevant assignments', ['Baseline', 2022, 'Client', 'Sudan', 'Lead', 'Design']);
+    });
+    expect(result.warnings).toEqual([]);
+    expect(result.dob).toBe('1985-04-23');
+    expect(result.expert).toMatchObject({
+      full_name: 'Sample Expert', phone: '+249 0912', relationship: 'staff', years_experience: 12, qualifications: 'Evaluation',
+      languages: [{ language: 'Arabic', speaking: 'Fluent', reading: 'Fluent', writing: 'Good' }],
+      education: [{ degree: 'MSc', institution: 'Sample University', year: '2010' }],
+      employment: [{ from: '2019-03', employer: 'Sample Org', position: 'Lead', country: 'Sudan', duties: 'Surveys' }],
+      assignments: [{ name: 'Baseline', year: '2022' }],
+    });
+  });
+
+  it('says what it could not read and rejects other files', async () => {
+    const result = await roundTrip((sheet, at) => { sheet.getCell(at('Years of experience'), 2).value = 'many'; });
+    expect(result.warnings).toHaveLength(2);
+    expect(() => readExpertTemplate(new ExcelJS.Workbook())).toThrow('not the expert template');
+  });
+});
