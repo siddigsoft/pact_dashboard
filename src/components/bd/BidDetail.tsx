@@ -7,7 +7,7 @@ import { ActionButton, LineSkeleton, Panel } from './ui';
 import { useToast } from '@/hooks/use-toast';
 import type { BdAccess } from '@/hooks/use-bd-access';
 import { STATUS_LABELS, deadlineLocal, goLabel, ownerLabel, statusLabel, type Bid, type Row } from '@/lib/bd/bids';
-import { criteriaFor, type BdRole } from '@/lib/bd/settings';
+import { criteriaFor, missingRequired, type BdRole } from '@/lib/bd/settings';
 import { Delivery } from './Delivery';
 import { CrmPanel } from './CrmPanel';
 import { Attachments } from './Attachments';
@@ -50,7 +50,10 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
     await reload();
   };
 
-  const submit = () => run(db.rpc('bd_submit', { p_id: bid.id }), 'Sent for Go/No-Go', result => {
+  const unfilled = missingRequired(bid, data.config);
+  const submit = () => unfilled.length
+    ? toast({ title: 'Fill the required fields first', description: unfilled.join(', '), variant: 'destructive' })
+    : run(db.rpc('bd_submit', { p_id: bid.id }), 'Sent for Go/No-Go', result => {
     const roles = result.approvals_needed === 2 ? ['approver_business', 'approver_executive'] : ['approver_single'];
     // The backup is told straight away when the approver is away
     const approvers = roles.flatMap(role => primary(role).every(id => data.config.away.includes(id)) ? primary(`${role}_backup`) : primary(role));

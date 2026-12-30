@@ -38,6 +38,27 @@ export interface BdConfig {
   /** A category's own score checks and task list; anything not set uses the default. */
   templates?: Record<string, BdTemplate>;
   away: string[];
+  /** Extra fields an administrator wants filled before a bid goes to Go/No-Go (ids from OPTIONAL_FIELDS). */
+  required: string[];
+}
+
+/** Always required: the name to save a draft, the rest to send for Go/No-Go. */
+export const FIXED_REQUIRED = ['title', 'client_name', 'category', 'deadline'];
+export const OPTIONAL_FIELDS: [string, string][] = [
+  ['client_type', 'Client type'], ['country', 'Country or area'], ['objective', 'Objective'], ['sectors', 'Sectors'],
+  ['assignment_type', 'Assignment type'], ['duration', 'Expected duration'], ['language', 'Proposal language'], ['channel', 'Submission channel'],
+  ['start_date', 'Start date'], ['estimated_value', 'Estimated value'], ['task_responsible', 'Task responsible'],
+  ['supporting_team', 'Supporting team'], ['referrals', 'Referred by'],
+  ['about', 'About the project'], ['purpose', 'Assignment purpose and objective'], ['rationale', 'Project rationale and objective'], ['sow', 'Scope of work'],
+  ['experts', 'Key experts'], ['support', 'Supporting roles'], ['deliverables', 'Deliverables'], ['partners', 'Consortium partners'], ['writing', 'Writing plan'],
+];
+
+/** Labels of the administrator's required fields that are still empty. */
+export function missingRequired(bid: object, config: BdConfig): string[] {
+  const top = bid as Record<string, unknown>;
+  const form = (top.form ?? {}) as Record<string, unknown>;
+  const empty = (x: unknown) => x === null || x === undefined || (Array.isArray(x) ? !x.length : !String(x).trim());
+  return OPTIONAL_FIELDS.filter(([id]) => config.required.includes(id) && empty(top[id] ?? form[id])).map(([, label]) => label);
 }
 
 export type BdTemplate = { criteria?: BdConfig['scoring']['criteria']; schedule?: BdConfig['schedule'] };
@@ -87,6 +108,7 @@ export const DEFAULT_BD_CONFIG: BdConfig = {
       'Field coordinator', 'Gender and protection specialist', 'Economist', 'Sector expert', 'Quality assurance adviser'],
   },
   away: [],
+  required: [],
 };
 
 /** Saved settings win; anything not saved yet takes the approved default. */
@@ -102,6 +124,7 @@ export function mergeBdConfig(saved: Partial<BdConfig> | null | undefined): BdCo
     lists: { ...d.lists, ...s.lists },
     templates: s.templates ?? {},
     away: s.away ?? [],
+    required: s.required ?? [],
   };
 }
 

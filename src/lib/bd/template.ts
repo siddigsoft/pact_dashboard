@@ -1,7 +1,7 @@
 // The Excel template for a new opportunity: one sheet holds all four steps of the form.
 import type { Cell, Font, Row as ExcelRow, Workbook } from 'exceljs';
 import type { Bid, BidFormData, Criterion, Row } from './bids';
-import { BD_ROLES, criteriaFor, type BdConfig } from './settings';
+import { BD_ROLES, FIXED_REQUIRED, criteriaFor, type BdConfig } from './settings';
 
 export const OFFSETS: [string, string][] = [['+02:00', 'Sudan / CAT (UTC+2)'], ['+03:00', 'East Africa (UTC+3)'], ['+00:00', 'UTC'], ['+01:00', 'UTC+1'], ['+04:00', 'UTC+4'], ['-05:00', 'US Eastern (UTC−5)']];
 export const SUBMISSION_TYPES = ['Proposal', 'EOI'];
@@ -15,7 +15,7 @@ type Kind = 'text' | 'date' | 'time' | 'number' | 'long' | 'yesno';
 interface Field { id: string; label: string; help?: string; list?: ListKey; strict?: boolean; kind?: Kind }
 
 const OPPORTUNITY: Field[] = [
-  { id: 'title', label: 'Project name / opportunity', help: 'Required' },
+  { id: 'title', label: 'Project name / opportunity', help: 'Required to save' },
   { id: 'client_name', label: 'Client or target market', list: 'clients', help: 'Pick from the list or type a new name' },
   { id: 'client_type', label: 'Client type', list: 'client_types' },
   { id: 'sectors', label: 'Sectors', list: 'sectors', help: 'Pick one, or type several separated by ;' },
@@ -112,6 +112,12 @@ export async function buildTemplate(context: TemplateContext): Promise<Workbook>
     cell.alignment = { wrapText: true, vertical: 'top' };
     return cell;
   };
+  // Deadline date and time are one required item in the app
+  const needed = new Set([...FIXED_REQUIRED, ...context.config.required]);
+  needed.add('deadline_date');
+  needed.add('deadline_time');
+  const star = (id: string, label: string) => (needed.has(id) ? `${label} *` : label);
+  const red = (cell: Cell) => { if (String(cell.value).endsWith(' *')) cell.font = { ...cell.font, color: { argb: 'FFB42318' } }; };
   const banner = (value: string, height: number, font: Partial<Font>, argb?: string) => {
     const row = sheet.addRow([value]);
     sheet.mergeCells(row.number, 1, row.number, 5);
@@ -135,9 +141,10 @@ export async function buildTemplate(context: TemplateContext): Promise<Workbook>
   };
   const fields = (list: Field[], prefill: Record<string, string> = {}) => {
     for (const f of list) {
-      const row = sheet.addRow([f.label, prefill[f.id] ?? null]);
+      const row = sheet.addRow([star(f.id, f.label), prefill[f.id] ?? null]);
       const n = row.number;
       row.getCell(1).font = { bold: true };
+      red(row.getCell(1));
       row.getCell(1).alignment = { vertical: 'top', wrapText: true };
       if (f.kind === 'long') { sheet.mergeCells(n, 2, n, 5); row.height = 90; }
       else {
@@ -156,7 +163,7 @@ export async function buildTemplate(context: TemplateContext): Promise<Workbook>
   };
   const table = (key: TableKey) => {
     const t = TABLES.find(x => x.key === key)!;
-    section(TITLES[key]);
+    section(star(key, TITLES[key]));
     columnHeads(t.columns.map(c => c.label));
     for (let r = 0; r < t.rows; r++) {
       const row = sheet.addRow([]);
@@ -170,7 +177,7 @@ export async function buildTemplate(context: TemplateContext): Promise<Workbook>
   };
 
   banner('PACT BD Pipeline: new opportunity', 28, { bold: true, size: 16, color: { argb: NAVY } });
-  banner('Fill the yellow cells from top to bottom; leave empty what you do not know. Then in BD Pipeline press New opportunity, Import from Excel, check the form and press Save. Keep the headings and first-column labels as they are.', 34, { italic: true, color: { argb: 'FF667085' } });
+  banner('Fill the yellow cells from top to bottom; fields marked * are required; leave empty what you do not know. Then in BD Pipeline press New opportunity, Import from Excel, check the form and press Save. Keep the headings and first-column labels as they are.', 34, { italic: true, color: { argb: 'FF667085' } });
   sheet.views = [{ state: 'frozen', ySplit: 2 }];
 
   section(TITLES.opportunity);
@@ -182,7 +189,7 @@ export async function buildTemplate(context: TemplateContext): Promise<Workbook>
   table('deliverables');
   table('partners');
 
-  section(TITLES.checks);
+  section(`${TITLES.checks} *`);
   columnHeads(CHECK_COLUMNS);
   const standard = context.config.scoring.criteria;
   for (let i = 0; i < standard.length + 3; i++) {
@@ -210,6 +217,8 @@ function raw(value: unknown): string | number | Date {
   if (v.text !== undefined) return raw(v.text);
   return raw(v.result);
 }
+/** A heading or label as typed, without the required mark. */
+const name = (value: unknown) => text(value).replace(/\s*\*$/, '').toLowerCase();
 const text = (value: unknown) => {
   const v = raw(value);
   return v instanceof Date ? v.toISOString().slice(0, 10) : String(v).trim();
@@ -251,13 +260,13 @@ export function readTemplate(book: Workbook, context: TemplateContext): Imported
   const sections = new Map<string, ExcelRow[]>();
   let current: ExcelRow[] | undefined;
   sheet.eachRow(row => {
-    const title = titles.get(text(row.getCell(1).value).toLowerCase());
+    const title = titles.get(name(row.getCell(1).value));
     if (title) sections.set(title, current = []);
     else current?.push(row);
   });
   const answers = (title: string) => {
     const found = new Map<string, unknown>();
-    for (const row of sections.get(title) ?? []) found.set(text(row.getCell(1).value).toLowerCase(), row.getCell(2).value);
+    for (const row of sections.get(title) ?? []) found.set(name(row.getCell(1).value), row.getCell(2).value);
     return (f: Field) => found.get(f.label.toLowerCase());
   };
   const match = (value: string, options: string[]) => options.find(o => o.toLowerCase() === value.toLowerCase());

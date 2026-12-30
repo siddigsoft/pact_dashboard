@@ -7,7 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { latestCv } from '@/lib/bd/experts';
 import { AFFILIATIONS, OFFSETS, SUBMISSION_TYPES, buildTemplate, readTemplate, type TemplateContext } from '@/lib/bd/template';
 import { approvalsNeeded, deadlineLocal, ownerLabel, scoreBid, suggestTasks, todayIso, daysLeft, type Bid, type BidFormData, type Criterion, type Row } from '@/lib/bd/bids';
-import { BD_ROLES, criteriaFor } from '@/lib/bd/settings';
+import { BD_ROLES, FIXED_REQUIRED, criteriaFor, missingRequired } from '@/lib/bd/settings';
 import { Attachments } from './Attachments';
 import { KeyExperts } from './KeyExperts';
 import { db, type BdData } from './data';
@@ -28,11 +28,11 @@ const TABLES: { key: 'support' | 'deliverables' | 'partners' | 'writing'; title:
 const WRITING = { key: 'writing' as const, title: 'Writing assignments', columns: [['name', 'Name'], ['section', 'Section'], ['deadline', 'Deadline'], ['affiliation', 'PACT / consortium / expert']] as [string, string][] };
 
 /** Several choices at once: press to add or remove. */
-function Chips({ label, options, value, onChange }: { label: string; options: string[]; value: string[]; onChange: (v: string[]) => void }) {
+function Chips({ label, options, value, onChange }: { label: React.ReactNode; options: string[]; value: string[]; onChange: (v: string[]) => void }) {
   // Values typed in an imported file stay visible so they can be removed
   const all = [...options, ...value.filter(v => !options.includes(v))];
   return (
-    <div className="space-y-1.5" role="group" aria-label={label}>
+    <div className="space-y-1.5" role="group">
       <p className="text-xs font-medium">{label}</p>
       <div className="flex flex-wrap gap-1.5">
         {all.map(o => <Pill key={o} active={value.includes(o)} onClick={() => onChange(value.includes(o) ? value.filter(x => x !== o) : [...value, o])}>{o}</Pill>)}
@@ -42,7 +42,9 @@ function Chips({ label, options, value, onChange }: { label: string; options: st
 }
 const Options = ({ id, values }: { id: string; values: string[] }) => <datalist id={id}>{values.map(v => <option key={v} value={v} />)}</datalist>;
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+const Star = () => <span className="text-red-600 after:content-['_*']" title="Required" />;
+
+function Field({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
   return <label className="block space-y-1 text-xs font-medium">{label}{children}</label>;
 }
 
@@ -97,8 +99,12 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
       const book = await buildTemplate(context());
       const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const link = Object.assign(document.createElement('a'), { href: url, download: 'PACT_BD_opportunity_template.xlsx' });
+      document.body.appendChild(link);
       link.click();
-      URL.revokeObjectURL(url);
+      link.remove();
+      // Some browsers start the download after the click returns
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      toast({ title: 'Template downloaded', description: 'Look in your Downloads folder for PACT_BD_opportunity_template.xlsx.', variant: 'success' });
     } catch (e) {
       toast({ title: 'Could not create the template', description: (e as Error).message, variant: 'destructive' });
     }
@@ -157,14 +163,16 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
     if (close) onDone(savedId);
   };
 
+  const needed = new Set([...FIXED_REQUIRED, ...config.required]);
+  const mark = (key: string, label: string) => (needed.has(key) ? <>{label}<Star /></> : label);
   const text = (key: keyof Bid, label: string, type = 'text') => (
-    <Field label={label}><Input type={type} value={(v[key] as string) ?? ''} onChange={e => set({ [key]: e.target.value || (type === 'date' ? null : '') })} /></Field>
+    <Field label={mark(key, label)}><Input type={type} value={(v[key] as string) ?? ''} onChange={e => set({ [key]: e.target.value || (type === 'date' ? null : '') })} /></Field>
   );
   const long = (key: 'about' | 'purpose' | 'rationale' | 'sow', label: string) => (
-    <Field label={label}><Textarea rows={4} value={form[key]} onChange={e => setForm({ [key]: e.target.value })} /></Field>
+    <Field label={mark(key, label)}><Textarea rows={4} value={form[key]} onChange={e => setForm({ [key]: e.target.value })} /></Field>
   );
   const list = (label: string, key: 'category' | 'priority', options: string[]) => (
-    <Field label={label}>
+    <Field label={mark(key, label)}>
       <select className={select} value={v[key] ?? ''} onChange={e => (key === 'category' ? setCategory(e.target.value) : set({ [key]: e.target.value }))}>
         <option value="">Choose…</option>
         {options.map(o => <option key={o}>{o}</option>)}
@@ -180,7 +188,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
     'deliverables.duration': 'bd-durations',
   };
   const pick = (label: string, key: 'client_type' | 'assignment_type' | 'duration' | 'language' | 'channel', options: string[]) => (
-    <Field label={label}>
+    <Field label={mark(key, label)}>
       <select className={select} value={form[key] ?? ''} onChange={e => setForm({ [key]: e.target.value })}>
         <option value="">Choose…</option>
         {[...options, ...(form[key] && !options.includes(form[key]!) ? [form[key]!] : [])].map(o => <option key={o}>{o}</option>)}
@@ -193,11 +201,12 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
     !result && 'Selection checks answered, with weights adding up to 100',
     changedChecks && !v.weights_reason?.trim() && 'Reason for changing the checks',
     v.require_two && !v.require_two_reason?.trim() && 'Reason for two approvals',
+    ...missingRequired({ ...v, form }, config),
   ].filter(Boolean) as string[];
   const table = ({ key, title, columns }: typeof WRITING | (typeof TABLES)[number]) => {
     const rows: Row[] = form[key];
     return (
-      <Panel key={key} title={title} icon={key === 'writing' ? PenLine : key === 'deliverables' ? ClipboardList : Users} body="space-y-2">
+      <Panel key={key} title={needed.has(key) ? `${title} *` : title} icon={key === 'writing' ? PenLine : key === 'deliverables' ? ClipboardList : Users} body="space-y-2">
         {rows.map((r, i) => (
           <div key={i} className="flex flex-wrap md:flex-nowrap gap-2">
             {columns.map(([col, label]) => (
@@ -244,6 +253,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
         </div>
         <Progress value={step + 1} max={STEPS.length} indicatorClassName="bg-teal-600" aria-label="Form progress" />
       </div>
+      <p className="text-xs text-muted-foreground"><span className="text-red-600">*</span> Required. The project name is needed to save a draft; the rest before Go/No-Go.</p>
       <div className="space-y-4">
         {step === 0 && (
           <>
@@ -251,7 +261,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
               <div className="grid gap-3 md:grid-cols-2">
                 {text('title', 'Project name / opportunity')}
                 <div className="space-y-1">
-                  <Field label="Client or target market">
+                  <Field label={mark('client_name', 'Client or target market')}>
                     <Input list="bd-donors" value={v.client_name ?? ''} onChange={e => {
                       const name = e.target.value;
                       const donor = donors.find(d => d.name.trim().toLowerCase() === name.trim().toLowerCase());
@@ -264,10 +274,10 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
                   )}
                 </div>
                 {pick('Client type', 'client_type', config.lists.client_types)}
-                <Field label="Country or area"><Input list="bd-countries" value={v.country ?? ''} onChange={e => set({ country: e.target.value })} /></Field>
+                <Field label={mark('country', 'Country or area')}><Input list="bd-countries" value={v.country ?? ''} onChange={e => set({ country: e.target.value })} /></Field>
                 {text('objective', 'Objective')}
               </div>
-              <Chips label="Sectors" options={config.lists.sectors} value={form.sectors ?? []} onChange={sectors => setForm({ sectors })} />
+              <Chips label={mark('sectors', 'Sectors')} options={config.lists.sectors} value={form.sectors ?? []} onChange={sectors => setForm({ sectors })} />
             </Panel>
             <Panel title="Type and priority" icon={Flag}>
               <div className="grid gap-3 md:grid-cols-3">
@@ -287,7 +297,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
             <Panel title="Dates and value" icon={CalendarDays}>
               <div className="grid gap-3 md:grid-cols-3">
                 {text('start_date', 'Start date', 'date')}
-                <Field label="Deadline date and time">
+                <Field label={mark('deadline', 'Deadline date and time')}>
                   <Input type="datetime-local" value={local} onChange={e => { setLocal(e.target.value); set({ tasks: suggest(e.target.value.slice(0, 10)) }); }} />
                 </Field>
                 <Field label="Deadline time zone">
@@ -295,7 +305,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
                     {OFFSETS.map(([o, l]) => <option key={o} value={o}>{l}</option>)}
                   </select>
                 </Field>
-                <Field label="Estimated value (optional)">
+                <Field label={mark('estimated_value', 'Estimated value')}>
                   <Input type="number" min={0} value={v.estimated_value ?? ''} onChange={e => set({ estimated_value: e.target.value === '' ? null : Number(e.target.value) })} />
                 </Field>
                 <Field label="Currency">
@@ -307,11 +317,11 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
             </Panel>
             <Panel title="Team and source" icon={Users} body="space-y-3">
               <div className="grid gap-3 md:grid-cols-2">
-                <Field label="Task responsible"><Input list="bd-people" value={v.task_responsible ?? ''} onChange={e => set({ task_responsible: e.target.value })} /></Field>
+                <Field label={mark('task_responsible', 'Task responsible')}><Input list="bd-people" value={v.task_responsible ?? ''} onChange={e => set({ task_responsible: e.target.value })} /></Field>
               </div>
-              <Chips label="Supporting team" options={teams} value={(v.supporting_team ?? '').split(';').map(x => x.trim()).filter(Boolean)}
+              <Chips label={mark('supporting_team', 'Supporting team')} options={teams} value={(v.supporting_team ?? '').split(';').map(x => x.trim()).filter(Boolean)}
                 onChange={list_ => set({ supporting_team: list_.join('; ') })} />
-              <Chips label="Referred by" options={config.lists.referrals} value={form.referrals} onChange={referrals => setForm({ referrals })} />
+              <Chips label={mark('referrals', 'Referred by')} options={config.lists.referrals} value={form.referrals} onChange={referrals => setForm({ referrals })} />
             </Panel>
           </>
         )}
@@ -330,13 +340,13 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
         )}
         {step === 2 && (
           <>
-            <Panel title="Key experts" icon={Users}><KeyExperts data={data} bidId={id} rows={form.experts} onChange={experts => setForm({ experts })} /></Panel>
+            <Panel title={needed.has('experts') ? 'Key experts *' : 'Key experts'} icon={Users}><KeyExperts data={data} bidId={id} rows={form.experts} onChange={experts => setForm({ experts })} /></Panel>
             {TABLES.map(table)}
           </>
         )}
         {step === 3 && (
           <>
-            <Panel title="Selection checks" icon={Target} body="space-y-3">
+            <Panel title="Selection checks *" icon={Target} body="space-y-3">
             {criteria.map((c, i) => (
               <div key={i} className="grid gap-2 md:grid-cols-[1fr_90px_110px_1fr_40px] items-center">
                 <Input aria-label="Check question" value={c.label} onChange={e => setCheck(i, { label: e.target.value })} />

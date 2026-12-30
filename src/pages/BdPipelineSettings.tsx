@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, CalendarDays, Gavel, History, List, ListChecks, Plus, Save, Target, Trash2, UserCheck, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity, Asterisk, CalendarDays, Gavel, History, List, ListChecks, Plus, Save, Target, Trash2, UserCheck, Users, X, type LucideIcon } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,7 +8,7 @@ import { ActionButton, LoadingBar, Panel, ScreenSkeleton } from '@/components/bd
 import { useToast } from '@/hooks/use-toast';
 import { useAuthorization } from '@/hooks/use-authorization';
 import {
-  BD_ROLES, bdConfigErrors, bdPeopleWarnings, criteriaFor, mergeBdConfig, scheduleFor,
+  BD_ROLES, OPTIONAL_FIELDS, bdConfigErrors, bdPeopleWarnings, criteriaFor, mergeBdConfig, scheduleFor,
   type BdConfig, type BdMember, type BdRole, type BdTemplate,
 } from '@/lib/bd/settings';
 
@@ -353,6 +353,19 @@ export default function BdPipelineSettings() {
               <Textarea rows={8} value={lists[key].join('\n')}
                 onChange={e => change({ lists: { ...lists, [key]: e.target.value.split('\n') } })}
                 onBlur={() => change({ lists: { ...lists, [key]: lists[key].map(x => x.trim()).filter(Boolean) } })} />
+            </label>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Required fields" icon={Asterisk}
+        help="Project name, client, category, deadline and the selection checks are always required. Tick any other field that must also be filled before a bid is sent for Go/No-Go. Drafts can still be saved.">
+        <div className="grid gap-2 sm:grid-cols-3">
+          {OPTIONAL_FIELDS.map(([id, label]) => (
+            <label key={id} className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={config.required.includes(id)}
+                onChange={e => change({ required: e.target.checked ? [...config.required, id] : config.required.filter(x => x !== id) })} />
+              {label}
             </label>
           ))}
         </div>

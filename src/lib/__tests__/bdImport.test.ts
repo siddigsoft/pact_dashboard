@@ -16,7 +16,7 @@ const sheetOf = (book: ExcelJS.Workbook) => book.getWorksheet('New opportunity')
 /** Row number of a heading or first-column label. */
 const at = (book: ExcelJS.Workbook, label: string) => {
   let found = 0;
-  sheetOf(book).eachRow((row, n) => { if (!found && row.getCell(1).value === label) found = n; });
+  sheetOf(book).eachRow((row, n) => { if (!found && String(row.getCell(1).value).replace(/ \*$/, '') === label) found = n; });
   if (!found) throw new Error(`No row ${label}`);
   return found;
 };
