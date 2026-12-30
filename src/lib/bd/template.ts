@@ -1,5 +1,5 @@
-// The Excel template for a new opportunity: one workbook holds all four steps of the form.
-import type { Workbook, Worksheet } from 'exceljs';
+// The Excel template for a new opportunity: one sheet holds all four steps of the form.
+import type { Cell, Font, Row as ExcelRow, Workbook } from 'exceljs';
 import type { Bid, BidFormData, Criterion, Row } from './bids';
 import { BD_ROLES, criteriaFor, type BdConfig } from './settings';
 
@@ -55,21 +55,28 @@ const FLAGS: Field[] = [
   { id: 'weekend_working', label: 'Weekend working (online) for this bid', list: 'yesno', strict: true, kind: 'yesno' },
 ];
 
-interface Column { key: string; label: string; list?: ListKey; width: number; date?: boolean }
+interface Column { key: string; label: string; list?: ListKey; date?: boolean }
 type TableKey = 'experts' | 'support' | 'deliverables' | 'partners' | 'writing';
 const PERSON: Column[] = [
-  { key: 'name', label: 'Name', width: 28 }, { key: 'position', label: 'Position', list: 'positions', width: 28 }, { key: 'profession', label: 'Profession', width: 24 },
-  { key: 'role', label: 'Role', list: 'positions', width: 24 }, { key: 'experience', label: 'Experience', width: 20 },
-];
-const TABLES: { key: TableKey; sheet: string; columns: Column[] }[] = [
-  { key: 'experts', sheet: '3 Key experts', columns: PERSON },
-  { key: 'support', sheet: '3 Supporting roles', columns: PERSON },
-  { key: 'deliverables', sheet: '3 Deliverables', columns: [{ key: 'task', label: 'Phase or task', width: 32 }, { key: 'deliverable', label: 'Deliverable', width: 40 }, { key: 'duration', label: 'Duration', width: 18 }, { key: 'payment', label: 'Payment %', width: 12 }] },
-  { key: 'partners', sheet: '3 Consortium partners', columns: [{ key: 'name', label: 'Name', width: 30 }, { key: 'competency', label: 'Core competency', width: 36 }, { key: 'country', label: 'Country', list: 'countries', width: 20 }, { key: 'contact', label: 'Contact', width: 30 }] },
-  { key: 'writing', sheet: '4 Writing', columns: [{ key: 'name', label: 'Name', list: 'people', width: 28 }, { key: 'section', label: 'Section', width: 36 }, { key: 'deadline', label: 'Deadline', width: 16, date: true }, { key: 'affiliation', label: 'PACT / consortium / expert', list: 'affiliations', width: 26 }] },
+  { key: 'name', label: 'Name' }, { key: 'position', label: 'Position', list: 'positions' }, { key: 'profession', label: 'Profession' },
+  { key: 'role', label: 'Role', list: 'positions' }, { key: 'experience', label: 'Experience' },
 ];
 const CHECK_COLUMNS = ['Check', 'Weight', 'Answer (Yes / No)', 'Short note or ToR page'];
-const TABLE_ROWS = 25;
+
+const SHEET = 'New opportunity';
+// Section headings in the first column; the import finds everything by these
+const TITLES = {
+  opportunity: 'Step 1 · Opportunity', about: 'Step 2 · About the project',
+  experts: 'Step 3 · Key experts', support: 'Step 3 · Supporting roles', deliverables: 'Step 3 · Deliverables', partners: 'Step 3 · Consortium partners',
+  checks: 'Step 4 · Selection checks', options: 'Step 4 · Approval options', writing: 'Step 4 · Writing plan',
+};
+const TABLES: { key: TableKey; rows: number; columns: Column[] }[] = [
+  { key: 'experts', rows: 8, columns: PERSON },
+  { key: 'support', rows: 6, columns: PERSON },
+  { key: 'deliverables', rows: 8, columns: [{ key: 'task', label: 'Phase or task' }, { key: 'deliverable', label: 'Deliverable' }, { key: 'duration', label: 'Duration' }, { key: 'payment', label: 'Payment %' }] },
+  { key: 'partners', rows: 5, columns: [{ key: 'name', label: 'Name' }, { key: 'competency', label: 'Core competency' }, { key: 'country', label: 'Country', list: 'countries' }, { key: 'contact', label: 'Contact' }] },
+  { key: 'writing', rows: 8, columns: [{ key: 'name', label: 'Name', list: 'people' }, { key: 'section', label: 'Section' }, { key: 'deadline', label: 'Deadline', date: true }, { key: 'affiliation', label: 'PACT / consortium / expert', list: 'affiliations' }] },
+];
 
 export interface TemplateContext { config: BdConfig; clients: string[]; people: string[] }
 
@@ -80,36 +87,16 @@ function listValues({ config, clients, people }: TemplateContext): Record<ListKe
   };
 }
 
-function header(sheet: Worksheet, labels: string[]) {
-  const row = sheet.addRow(labels);
-  row.height = 22;
-  row.eachCell(c => {
-    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } };
-    c.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    c.alignment = { vertical: 'middle' };
-  });
-  sheet.views = [{ state: 'frozen', ySplit: 1 }];
-}
-
 const box = { style: 'thin' as const, color: { argb: 'FFD0D5DD' } };
+const solid = (argb: string) => ({ type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb } });
 
 export async function buildTemplate(context: TemplateContext): Promise<Workbook> {
   const { default: ExcelJS } = await import('exceljs');
   const book = new ExcelJS.Workbook();
   const values = listValues(context);
   const keys = Object.keys(values) as ListKey[];
-
-  const readme = book.addWorksheet('Read me');
-  readme.getColumn(1).width = 100;
-  header(readme, ['PACT BD Pipeline: new opportunity template']);
-  for (const line of [
-    'Fill the yellow cells. Numbers on the sheet names match the four steps of the form.',
-    'Cells with an arrow have a list to pick from. Where a new value is allowed, you can type it.',
-    'Then open BD Pipeline, press New opportunity, and choose Import from Excel.',
-    'Check the filled form, then press Save. Nothing is saved by the import itself.',
-    'Suggested task dates are worked out from the deadline after import.',
-    'One file is one opportunity. Do not rename the sheets or the labels in the first column.',
-  ]) readme.addRow([line]).getCell(1).alignment = { wrapText: true, vertical: 'top' };
+  const sheet = book.addWorksheet(SHEET, { pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  [42, 30, 28, 30, 24].forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
 
   const pick = (key: ListKey, strict: boolean) => {
     if (!values[key].length) return undefined;
@@ -119,59 +106,94 @@ export async function buildTemplate(context: TemplateContext): Promise<Workbook>
       showErrorMessage: strict, errorTitle: 'Choose from the list', error: 'Please pick one of the values in the list.',
     };
   };
-  const input = (sheet: Worksheet, ref: string) => {
-    const cell = sheet.getCell(ref);
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: INPUT } };
+  const input = (cell: Cell) => {
+    cell.fill = solid(INPUT);
     cell.border = { top: box, bottom: box, left: box, right: box };
     cell.alignment = { wrapText: true, vertical: 'top' };
     return cell;
   };
-  const fieldSheet = (name: string, fields: Field[], prefill: Record<string, string> = {}) => {
-    const sheet = book.addWorksheet(name);
-    header(sheet, ['Field', 'Your answer', 'Help']);
-    [42, name.startsWith('2') ? 100 : 48, 52].forEach((w, i) => { sheet.getColumn(i + 1).width = w; });
-    fields.forEach(f => {
-      const row = sheet.addRow([f.label, prefill[f.id] ?? null, f.help ?? '']);
+  const banner = (value: string, height: number, font: Partial<Font>, argb?: string) => {
+    const row = sheet.addRow([value]);
+    sheet.mergeCells(row.number, 1, row.number, 5);
+    row.height = height;
+    const cell = row.getCell(1);
+    cell.font = font;
+    cell.alignment = { vertical: 'middle', wrapText: true };
+    if (argb) cell.fill = solid(argb);
+  };
+  const section = (title: string) => {
+    sheet.addRow([]);
+    banner(title, 24, { bold: true, size: 13, color: { argb: 'FFFFFFFF' } }, NAVY);
+  };
+  const columnHeads = (labels: string[]) => {
+    const row = sheet.addRow(labels);
+    labels.forEach((_, i) => {
+      const cell = row.getCell(i + 1);
+      cell.font = { bold: true, color: { argb: NAVY } };
+      cell.fill = solid('FFE4E9F2');
+    });
+  };
+  const fields = (list: Field[], prefill: Record<string, string> = {}) => {
+    for (const f of list) {
+      const row = sheet.addRow([f.label, prefill[f.id] ?? null]);
+      const n = row.number;
       row.getCell(1).font = { bold: true };
       row.getCell(1).alignment = { vertical: 'top', wrapText: true };
-      row.getCell(3).font = { italic: true, color: { argb: 'FF667085' } };
-      const cell = input(sheet, `B${row.number}`);
-      if (f.kind === 'long') row.height = 110;
+      if (f.kind === 'long') { sheet.mergeCells(n, 2, n, 5); row.height = 90; }
+      else {
+        sheet.mergeCells(n, 2, n, 3);
+        sheet.mergeCells(n, 4, n, 5);
+        const help = row.getCell(4);
+        help.value = f.help ?? '';
+        help.font = { italic: true, color: { argb: 'FF667085' } };
+      }
+      const cell = input(row.getCell(2));
       if (f.kind === 'date') cell.numFmt = 'yyyy-mm-dd';
       if (f.kind === 'time') cell.numFmt = '@';
-      const list = f.list && pick(f.list, !!f.strict);
-      if (list) cell.dataValidation = list;
-    });
+      const options = f.list && pick(f.list, !!f.strict);
+      if (options) cell.dataValidation = options;
+    }
+  };
+  const table = (key: TableKey) => {
+    const t = TABLES.find(x => x.key === key)!;
+    section(TITLES[key]);
+    columnHeads(t.columns.map(c => c.label));
+    for (let r = 0; r < t.rows; r++) {
+      const row = sheet.addRow([]);
+      t.columns.forEach((c, i) => {
+        const cell = input(row.getCell(i + 1));
+        if (c.date) cell.numFmt = 'yyyy-mm-dd';
+        const options = c.list && pick(c.list, false);
+        if (options) cell.dataValidation = options;
+      });
+    }
   };
 
-  fieldSheet('1 Opportunity', OPPORTUNITY, { submission_type: 'Proposal', zone: OFFSETS[0][1], currency: context.config.approvals.currency });
-  fieldSheet('2 About the project', ABOUT);
+  banner('PACT BD Pipeline: new opportunity', 28, { bold: true, size: 16, color: { argb: NAVY } });
+  banner('Fill the yellow cells from top to bottom; leave empty what you do not know. Then in BD Pipeline press New opportunity, Import from Excel, check the form and press Save. Keep the headings and first-column labels as they are.', 34, { italic: true, color: { argb: 'FF667085' } });
+  sheet.views = [{ state: 'frozen', ySplit: 2 }];
 
-  const tableSheet = (name: string, columns: Column[]) => {
-    const sheet = book.addWorksheet(name);
-    header(sheet, columns.map(c => c.label));
-    columns.forEach((c, i) => { sheet.getColumn(i + 1).width = c.width; });
-    for (let r = 2; r <= TABLE_ROWS + 1; r++) columns.forEach((c, i) => {
-      const cell = input(sheet, `${String.fromCharCode(65 + i)}${r}`);
-      if (c.date) cell.numFmt = 'yyyy-mm-dd';
-      const list = c.list && pick(c.list, false);
-      if (list) cell.dataValidation = list;
-    });
-  };
-  for (const t of TABLES.slice(0, 4)) tableSheet(t.sheet, t.columns);
+  section(TITLES.opportunity);
+  fields(OPPORTUNITY, { submission_type: 'Proposal', zone: OFFSETS[0][1], currency: context.config.approvals.currency });
+  section(TITLES.about);
+  fields(ABOUT);
+  table('experts');
+  table('support');
+  table('deliverables');
+  table('partners');
 
-  const checks = book.addWorksheet('4 Selection checks');
-  header(checks, CHECK_COLUMNS);
-  [60, 10, 20, 50].forEach((w, i) => { checks.getColumn(i + 1).width = w; });
+  section(TITLES.checks);
+  columnHeads(CHECK_COLUMNS);
   const standard = context.config.scoring.criteria;
-  for (let i = 0; i < standard.length + 4; i++) {
-    const row = i + 2;
-    if (standard[i]) checks.getRow(row).values = [standard[i].label, standard[i].weight];
-    for (const col of ['A', 'B', 'C', 'D']) input(checks, `${col}${row}`);
-    checks.getCell(`C${row}`).dataValidation = pick('yesno', true)!;
+  for (let i = 0; i < standard.length + 3; i++) {
+    const row = sheet.addRow(standard[i] ? [standard[i].label, standard[i].weight] : []);
+    sheet.mergeCells(row.number, 4, row.number, 5);
+    for (let col = 1; col <= 4; col++) input(row.getCell(col));
+    row.getCell(3).dataValidation = pick('yesno', true)!;
   }
-  fieldSheet('4 Options', FLAGS);
-  tableSheet(TABLES[4].sheet, TABLES[4].columns);
+  section(TITLES.options);
+  fields(FLAGS);
+  table('writing');
 
   const lists = book.addWorksheet('Lists', { state: 'hidden' });
   keys.forEach((key, i) => { lists.getColumn(i + 1).values = [key, ...values[key]]; });
@@ -221,12 +243,21 @@ export interface Imported {
 export function readTemplate(book: Workbook, context: TemplateContext): Imported {
   const values = listValues(context);
   const warnings: string[] = [];
-  if (!book.getWorksheet('1 Opportunity')) throw new Error('This is not the BD opportunity template. Get a fresh template and fill that.');
+  const sheet = book.getWorksheet(SHEET);
+  if (!sheet) throw new Error('This is not the BD opportunity template. Get a fresh template and fill that.');
 
-  // Fields are found by their label, so added or moved rows do not matter
-  const answers = (name: string) => {
+  // Rows are grouped under the section headings, so added rows do not matter
+  const titles = new Map(Object.values(TITLES).map(t => [t.toLowerCase(), t]));
+  const sections = new Map<string, ExcelRow[]>();
+  let current: ExcelRow[] | undefined;
+  sheet.eachRow(row => {
+    const title = titles.get(text(row.getCell(1).value).toLowerCase());
+    if (title) sections.set(title, current = []);
+    else current?.push(row);
+  });
+  const answers = (title: string) => {
     const found = new Map<string, unknown>();
-    book.getWorksheet(name)?.eachRow(row => found.set(text(row.getCell(1).value).toLowerCase(), row.getCell(2).value));
+    for (const row of sections.get(title) ?? []) found.set(text(row.getCell(1).value).toLowerCase(), row.getCell(2).value);
     return (f: Field) => found.get(f.label.toLowerCase());
   };
   const match = (value: string, options: string[]) => options.find(o => o.toLowerCase() === value.toLowerCase());
@@ -234,7 +265,7 @@ export function readTemplate(book: Workbook, context: TemplateContext): Imported
   const form: Record<string, unknown> = {};
   let date = '', time = '';
 
-  const opportunity = answers('1 Opportunity');
+  const opportunity = answers(TITLES.opportunity);
   for (const f of OPPORTUNITY) {
     const value = text(opportunity(f));
     if (!value) continue;
@@ -265,12 +296,12 @@ export function readTemplate(book: Workbook, context: TemplateContext): Imported
     }
   }
 
-  const about = answers('2 About the project');
+  const about = answers(TITLES.about);
   for (const f of ABOUT) {
     const value = text(about(f));
     if (value) form[f.id] = value;
   }
-  const options = answers('4 Options');
+  const options = answers(TITLES.options);
   for (const f of FLAGS) {
     const value = text(options(f));
     if (!value) continue;
@@ -280,13 +311,12 @@ export function readTemplate(book: Workbook, context: TemplateContext): Imported
   }
 
   for (const t of TABLES) {
-    const sheet = book.getWorksheet(t.sheet);
-    if (!sheet) continue;
+    const [head, ...body] = sections.get(TITLES[t.key]) ?? [];
+    if (!head) continue;
     const at = new Map<string, number>();
-    sheet.getRow(1).eachCell((c, i) => at.set(text(c.value).toLowerCase(), i));
+    head.eachCell((c, i) => at.set(text(c.value).toLowerCase(), i));
     const rows: Row[] = [];
-    sheet.eachRow((row, n) => {
-      if (n === 1) return;
+    body.forEach(row => {
       const item: Row = {};
       for (const c of t.columns) {
         const i = at.get(c.label.toLowerCase());
@@ -295,7 +325,7 @@ export function readTemplate(book: Workbook, context: TemplateContext): Imported
         let value = text(cell);
         if (c.date && value) {
           const parsed = dateValue(cell);
-          if (parsed === null) warnings.push(`${t.sheet}, row ${n}: "${value}" is not a date like 2027-03-02.`);
+          if (parsed === null) warnings.push(`Row ${row.number}: "${value}" is not a date like 2027-03-02.`);
           value = parsed ?? '';
         }
         if (value) item[c.key] = value;
@@ -308,9 +338,9 @@ export function readTemplate(book: Workbook, context: TemplateContext): Imported
   if (paid && Math.round(paid) !== 100) warnings.push(`Deliverable payments add up to ${paid}%, not 100%.`);
 
   const criteria: Criterion[] = [];
-  book.getWorksheet('4 Selection checks')?.eachRow((row, n) => {
+  (sections.get(TITLES.checks) ?? []).slice(1).forEach(row => {
     const label = text(row.getCell(1).value);
-    if (n === 1 || !label) return;
+    if (!label) return;
     const answer = text(row.getCell(3).value).toLowerCase();
     if (answer && answer !== 'yes' && answer !== 'no') warnings.push(`Check "${label}": answer Yes or No.`);
     criteria.push({ label, weight: Number(text(row.getCell(2).value)) || 0, answer: answer === 'yes' ? true : answer === 'no' ? false : null, note: text(row.getCell(4).value) });

@@ -12,14 +12,25 @@ async function roundTrip(fill: (book: ExcelJS.Workbook) => void) {
   await opened.xlsx.load(await book.xlsx.writeBuffer() as ArrayBuffer);
   return readTemplate(opened, context);
 }
-const answer = (book: ExcelJS.Workbook, sheet: string, label: string, value: ExcelJS.CellValue) => {
-  book.getWorksheet(sheet)!.eachRow(row => { if (row.getCell(1).value === label) row.getCell(2).value = value; });
+const sheetOf = (book: ExcelJS.Workbook) => book.getWorksheet('New opportunity')!;
+/** Row number of a heading or first-column label. */
+const at = (book: ExcelJS.Workbook, label: string) => {
+  let found = 0;
+  sheetOf(book).eachRow((row, n) => { if (!found && row.getCell(1).value === label) found = n; });
+  if (!found) throw new Error(`No row ${label}`);
+  return found;
+};
+const answer = (book: ExcelJS.Workbook, label: string, value: ExcelJS.CellValue) => { sheetOf(book).getCell(at(book, label), 2).value = value; };
+/** First input row of a table: heading, then column names, then rows. */
+const fill = (book: ExcelJS.Workbook, title: string, values: ExcelJS.CellValue[]) => {
+  const row = sheetOf(book).getRow(at(book, title) + 2);
+  values.forEach((v, i) => { row.getCell(i + 1).value = v; });
 };
 
 describe('opportunity Excel template', () => {
   it('brings every step back into the form', async () => {
     const result = await roundTrip(book => {
-      const one = (label: string, value: ExcelJS.CellValue) => answer(book, '1 Opportunity', label, value);
+      const one = (label: string, value: ExcelJS.CellValue) => answer(book, label, value);
       one('Project name / opportunity', 'Midline survey');
       one('Client or target market', 'unicef');
       one('Category', 'rfp');
@@ -28,12 +39,13 @@ describe('opportunity Excel template', () => {
       one('Deadline time', '9:30');
       one('Deadline time zone', 'East Africa (UTC+3)');
       one('Estimated value', '12,500');
-      answer(book, '2 About the project', 'About the project', 'A survey.');
-      book.getWorksheet('3 Key experts')!.getRow(2).values = ['Sample Expert', 'Team Leader'];
-      book.getWorksheet('3 Deliverables')!.getRow(2).values = ['Inception', 'Report', '2 weeks', 100];
-      book.getWorksheet('4 Writing')!.getRow(2).values = ['Sample Person', 'Method', new Date('2027-02-20T00:00:00Z'), 'PACT'];
-      for (let row = 2; row <= 5; row++) book.getWorksheet('4 Selection checks')!.getCell(`C${row}`).value = 'Yes';
-      answer(book, '4 Options', 'New client', 'Yes');
+      answer(book, 'About the project', 'A survey.');
+      fill(book, 'Step 3 · Key experts', ['Sample Expert', 'Team Leader']);
+      fill(book, 'Step 3 · Deliverables', ['Inception', 'Report', '2 weeks', 100]);
+      fill(book, 'Step 4 · Writing plan', ['Sample Person', 'Method', new Date('2027-02-20T00:00:00Z'), 'PACT']);
+      const first = at(book, 'Step 4 · Selection checks') + 2;
+      for (let row = first; row < first + 4; row++) sheetOf(book).getCell(row, 3).value = 'Yes';
+      answer(book, 'New client', 'Yes');
     });
     expect(result.warnings).toEqual([]);
     expect(result.local).toBe('2027-03-02T09:30');
@@ -46,14 +58,22 @@ describe('opportunity Excel template', () => {
   });
   it('says what is wrong instead of guessing', async () => {
     const result = await roundTrip(book => {
-      answer(book, '1 Opportunity', 'Category', 'Something');
-      answer(book, '1 Opportunity', 'Deadline date', '2027-02-30');
+      answer(book, 'Category', 'Something');
+      answer(book, 'Deadline date', '2027-02-30');
     });
     expect(result.bid.category).toBeUndefined();
     expect(result.local).toBe('');
     expect(result.warnings.join(' ')).toMatch(/Category.*left empty/);
     expect(result.warnings.join(' ')).toMatch(/not a date/);
     expect(result.warnings.join(' ')).toMatch(/Project name is empty/);
+  });
+  it('is one sheet to fill, and keeps rows a person adds', async () => {
+    const result = await roundTrip(book => {
+      expect(book.worksheets.filter(w => w.state === 'visible').map(w => w.name)).toEqual(['New opportunity']);
+      const next = at(book, 'Step 3 · Supporting roles') - 1;
+      sheetOf(book).spliceRows(next, 0, ['Added Expert', 'Analyst']);
+    });
+    expect(result.form.experts).toEqual([{ name: 'Added Expert', position: 'Analyst' }]);
   });
   it('refuses another workbook', () => {
     expect(() => readTemplate(new ExcelJS.Workbook(), context)).toThrow(/not the BD opportunity template/);
