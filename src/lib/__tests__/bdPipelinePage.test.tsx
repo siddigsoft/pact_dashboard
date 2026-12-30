@@ -128,3 +128,17 @@ describe('BD Pipeline screens', () => {
     expect(screen.queryByRole('columnheader', { name: 'Objective' })).toBeNull();
   });
 });
+
+describe('new opportunity form', () => {
+  it('saves chosen sectors and offers the Excel template', async () => {
+    show('/bd-pipeline?bid=new');
+    expect(await screen.findByText('Get Excel template')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Project name / opportunity'), { target: { value: 'Sector bid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Health' }));
+    fireEvent.click(screen.getByText('4. Selection and plan'));
+    expect(screen.getByText('Still needed before Go/No-Go')).toBeTruthy();
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('bd_save_bid',
+      expect.objectContaining({ p_bid: expect.objectContaining({ title: 'Sector bid', form: expect.objectContaining({ sectors: ['Health'] }) }) })));
+  });
+});

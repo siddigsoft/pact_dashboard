@@ -23,7 +23,7 @@ const Message = ({ text }: { text: string }) => <p className="p-6 text-sm">{text
 
 function exportPdf(bids: Bid[]) {
   const doc = new jsPDF({ orientation: 'landscape' });
-  const columns = ['BD No.', 'Category', 'Client / market', 'Opportunity', 'Go/No-Go', 'Priority', 'Deadline', 'Status'] as const;
+  const columns = ['BD No.', 'Category', 'Client / market', 'Opportunity', 'Country', 'Sectors', 'Go/No-Go', 'Priority', 'Deadline', 'Status'] as const;
   doc.setFontSize(14);
   doc.text(`PACT BD Pipeline · ${new Date().toLocaleDateString()}`, 14, 14);
   autoTable(doc, {

@@ -11,7 +11,7 @@ export interface TaskRow {
 }
 export interface BidFormData {
   partner_id?: string | null;
-  referrals: string[]; assignment_type: string; duration: string; about: string; purpose: string; rationale: string; sow: string;
+  referrals: string[]; assignment_type: string; sectors?: string[]; client_type?: string; language?: string; channel?: string; duration: string; about: string; purpose: string; rationale: string; sow: string;
   experts: Row[]; support: Row[]; deliverables: Row[]; partners: Row[]; writing: Row[];
 }
 export interface Bid {

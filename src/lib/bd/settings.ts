@@ -30,7 +30,11 @@ export interface BdConfig {
   calendar: { weekend: number[]; holidays: string[]; weekend_work_days: number };
   schedule: { name: string; owner: BdRole; days_before: number }[];
   health: { red_days: number; amber_days: number; amber_task_days: number };
-  lists: { categories: string[]; priorities: string[]; referrals: string[] };
+  lists: {
+    categories: string[]; priorities: string[]; referrals: string[];
+    countries: string[]; sectors: string[]; client_types: string[]; assignment_types: string[]; durations: string[];
+    languages: string[]; channels: string[]; positions: string[];
+  };
   /** A category's own score checks and task list; anything not set uses the default. */
   templates?: Record<string, BdTemplate>;
   away: string[];
@@ -70,6 +74,17 @@ export const DEFAULT_BD_CONFIG: BdConfig = {
     priorities: ['High', 'Mid', 'Low'],
     referrals: ['Portal or advert', 'Tender alert service', 'Client', 'AB member or core expert', 'Consortium partner',
       'PACT concept note', 'PACT in-house project', 'PACT staff'],
+    countries: ['Sudan', 'South Sudan', 'Uganda', 'Kenya', 'Ethiopia', 'Rwanda', 'Tanzania', 'Somalia', 'Chad', 'Egypt', 'Regional', 'Global'],
+    sectors: ['Monitoring and evaluation', 'Third party monitoring', 'Data collection and surveys', 'Market assessment', 'Protection and gender',
+      'Humanitarian', 'Economic development and livelihoods', 'Agriculture and food security', 'Energy and climate', 'Health', 'Education',
+      'Governance', 'ICT and call centre', 'Capacity building'],
+    client_types: ['UN agency', 'International NGO', 'Bilateral donor', 'Multilateral bank', 'Government', 'Private sector', 'Foundation', 'National NGO'],
+    assignment_types: ['Consultancy', 'Long-term agreement (LTA)', 'Framework contract', 'Lump sum', 'Time-based', 'Grant'],
+    durations: ['Less than 1 month', '1 to 3 months', '3 to 6 months', '6 to 12 months', '1 to 2 years', 'More than 2 years'],
+    languages: ['English', 'Arabic', 'French', 'English and Arabic'],
+    channels: ['Online portal', 'Email', 'Hand delivery', 'Courier'],
+    positions: ['Team Leader', 'Deputy Team Leader', 'Project Manager', 'Evaluation specialist', 'M&E specialist', 'Data manager',
+      'Field coordinator', 'Gender and protection specialist', 'Economist', 'Sector expert', 'Quality assurance adviser'],
   },
   away: [],
 };

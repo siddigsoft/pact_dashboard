@@ -1,21 +1,21 @@
 import { useState } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, Building2, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, ClipboardList, FileSpreadsheet, FileText, Flag, Paperclip, PenLine, Plus, Save, Target, Trash2, Upload, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Card, CardContent } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
+import { latestCv } from '@/lib/bd/experts';
+import { AFFILIATIONS, OFFSETS, SUBMISSION_TYPES, buildTemplate, readTemplate, type TemplateContext } from '@/lib/bd/template';
 import { approvalsNeeded, deadlineLocal, ownerLabel, scoreBid, suggestTasks, todayIso, daysLeft, type Bid, type BidFormData, type Criterion, type Row } from '@/lib/bd/bids';
-import { criteriaFor } from '@/lib/bd/settings';
+import { BD_ROLES, criteriaFor } from '@/lib/bd/settings';
 import { Attachments } from './Attachments';
 import { KeyExperts } from './KeyExperts';
 import { db, type BdData } from './data';
-import { ActionButton, Pill } from './ui';
+import { ActionButton, Panel, Pill, Spinner } from './ui';
 import { Progress } from '@/components/ui/progress';
 
 const STEPS = ['1. Opportunity', '2. About the project', '3. Team and delivery', '4. Selection and plan'];
 const select = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
-const OFFSETS = [['+02:00', 'Sudan / CAT (UTC+2)'], ['+03:00', 'East Africa (UTC+3)'], ['+00:00', 'UTC'], ['+01:00', 'UTC+1'], ['+04:00', 'UTC+4'], ['-05:00', 'US Eastern (UTC−5)']];
 const EMPTY_FORM: BidFormData = {
   referrals: [], assignment_type: '', duration: '', about: '', purpose: '', rationale: '', sow: '',
   experts: [], support: [], deliverables: [], partners: [], writing: [],
@@ -26,6 +26,21 @@ const TABLES: { key: 'support' | 'deliverables' | 'partners' | 'writing'; title:
   { key: 'partners', title: 'Consortium partners', columns: [['name', 'Name'], ['competency', 'Core competency'], ['country', 'Country'], ['contact', 'Contact']] },
 ];
 const WRITING = { key: 'writing' as const, title: 'Writing assignments', columns: [['name', 'Name'], ['section', 'Section'], ['deadline', 'Deadline'], ['affiliation', 'PACT / consortium / expert']] as [string, string][] };
+
+/** Several choices at once: press to add or remove. */
+function Chips({ label, options, value, onChange }: { label: string; options: string[]; value: string[]; onChange: (v: string[]) => void }) {
+  // Values typed in an imported file stay visible so they can be removed
+  const all = [...options, ...value.filter(v => !options.includes(v))];
+  return (
+    <div className="space-y-1.5" role="group" aria-label={label}>
+      <p className="text-xs font-medium">{label}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {all.map(o => <Pill key={o} active={value.includes(o)} onClick={() => onChange(value.includes(o) ? value.filter(x => x !== o) : [...value, o])}>{o}</Pill>)}
+      </div>
+    </div>
+  );
+}
+const Options = ({ id, values }: { id: string; values: string[] }) => <datalist id={id}>{values.map(v => <option key={v} value={v} />)}</datalist>;
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return <label className="block space-y-1 text-xs font-medium">{label}{children}</label>;
@@ -73,6 +88,54 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
     setForm({ partner_id: donorId });
   };
 
+  const [imported, setImported] = useState<{ file: string; warnings: string[] } | null>(null);
+  const [reading, setReading] = useState(false);
+  const people = [...new Set(data.members.map(m => data.people[m.user_id]).filter(Boolean))];
+  const context = (): TemplateContext => ({ config, clients: donors.map(d => d.name), people });
+  const getTemplate = async () => {
+    try {
+      const book = await buildTemplate(context());
+      const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const link = Object.assign(document.createElement('a'), { href: url, download: 'PACT_BD_opportunity_template.xlsx' });
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      toast({ title: 'Could not create the template', description: (e as Error).message, variant: 'destructive' });
+    }
+  };
+  const importFile = async (file: File) => {
+    setReading(true);
+    try {
+      const { default: ExcelJS } = await import('exceljs');
+      const book = new ExcelJS.Workbook();
+      await book.xlsx.load(await file.arrayBuffer()).catch(() => { throw new Error('Choose an Excel file (.xlsx).'); });
+      const result = readTemplate(book, context());
+      if (v.title?.trim() && !confirm('Replace what is in the form with the contents of this file? Fields left empty in the file are kept.')) return;
+      const merged: BidFormData = { ...form, ...result.form };
+      const client = result.bid.client_name ?? v.client_name;
+      merged.partner_id = donors.find(d => d.name.trim().toLowerCase() === client?.trim().toLowerCase())?.id ?? null;
+      // Experts already in the database keep their history and latest CV
+      if (result.form.experts) merged.experts = result.form.experts.map(r => {
+        const e = (data.experts ?? []).find(x => x.full_name.trim().toLowerCase() === r.name?.trim().toLowerCase());
+        return e ? { ...r, expert_id: e.id, cv: latestCv(e.id, data.expertFiles)?.name ?? '' } : r;
+      });
+      const date = result.local || local;
+      const category = result.bid.category ?? v.category;
+      set({
+        ...result.bid, form: merged,
+        tasks: suggestTasks(date.slice(0, 10), todayIso(), config, result.bid.weekend_working ?? !!v.weekend_working, category),
+      });
+      setLocal(date);
+      setStep(0);
+      setImported({ file: file.name, warnings: result.warnings });
+      toast({ title: 'File read into the form', description: 'Check the four steps, then save.', variant: 'success' });
+    } catch (e) {
+      toast({ title: 'Could not import', description: (e as Error).message, variant: 'destructive' });
+    } finally {
+      setReading(false);
+    }
+  };
+
   const save = async (close: boolean) => {
     if (!v.title?.trim()) { toast({ title: 'A project name is required', variant: 'destructive' }); setStep(0); return; }
     setSaving(true);
@@ -111,22 +174,41 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
   const check = (key: 'new_client' | 'new_geography' | 'new_consortium' | 'above_threshold' | 'require_two', label: string) => (
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!v[key]} onChange={e => set({ [key]: e.target.checked })} />{label}</label>
   );
+  const suggestions: Record<string, string> = {
+    'experts.position': 'bd-positions', 'support.position': 'bd-positions', 'support.role': 'bd-positions',
+    'partners.country': 'bd-countries', 'writing.name': 'bd-people', 'writing.affiliation': 'bd-affiliations',
+    'deliverables.duration': 'bd-durations',
+  };
+  const pick = (label: string, key: 'client_type' | 'assignment_type' | 'duration' | 'language' | 'channel', options: string[]) => (
+    <Field label={label}>
+      <select className={select} value={form[key] ?? ''} onChange={e => setForm({ [key]: e.target.value })}>
+        <option value="">Choose…</option>
+        {[...options, ...(form[key] && !options.includes(form[key]!) ? [form[key]!] : [])].map(o => <option key={o}>{o}</option>)}
+      </select>
+    </Field>
+  );
+  const teams = Object.entries(BD_ROLES).filter(([k]) => k.startsWith('owner_') || k.startsWith('bd_')).map(([, n]) => n);
+  const missing = [
+    !v.title?.trim() && 'Project name', !v.client_name?.trim() && 'Client', !v.category && 'Category', !local && 'Deadline',
+    !result && 'Selection checks answered, with weights adding up to 100',
+    changedChecks && !v.weights_reason?.trim() && 'Reason for changing the checks',
+    v.require_two && !v.require_two_reason?.trim() && 'Reason for two approvals',
+  ].filter(Boolean) as string[];
   const table = ({ key, title, columns }: typeof WRITING | (typeof TABLES)[number]) => {
     const rows: Row[] = form[key];
     return (
-      <div key={key} className="space-y-2">
-        <p className="text-sm font-semibold">{title}</p>
+      <Panel key={key} title={title} icon={key === 'writing' ? PenLine : key === 'deliverables' ? ClipboardList : Users} body="space-y-2">
         {rows.map((r, i) => (
           <div key={i} className="flex flex-wrap md:flex-nowrap gap-2">
             {columns.map(([col, label]) => (
-              <Input key={col} aria-label={`${title}: ${label}`} placeholder={label} type={col === 'deadline' ? 'date' : 'text'} value={r[col] ?? ''}
+              <Input key={col} aria-label={`${title}: ${label}`} placeholder={label} type={col === 'deadline' ? 'date' : 'text'} list={suggestions[`${key}.${col}`]} value={r[col] ?? ''}
                 onChange={e => setForm({ [key]: rows.map((x, j) => (j === i ? { ...x, [col]: e.target.value } : x)) })} />
             ))}
             <Button type="button" size="icon" variant="ghost" aria-label="Remove row" onClick={() => setForm({ [key]: rows.filter((_, j) => j !== i) })}><Trash2 className="h-4 w-4" /></Button>
           </div>
         ))}
         <Button type="button" size="sm" variant="outline" onClick={() => setForm({ [key]: [...rows, {}] })}><Plus className="h-4 w-4 mr-1" /> Add row</Button>
-      </div>
+      </Panel>
     );
   };
   const setCheck = (i: number, patch: Partial<Criterion>) => set({ criteria: criteria.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
@@ -134,87 +216,127 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
   return (
     <div className="space-y-4">
       <Button type="button" variant="ghost" size="sm" onClick={() => onDone(id)}><ArrowLeft className="h-4 w-4 mr-1" /> Back</Button>
-      <h2 className="text-lg font-bold">{bid ? `Edit BD ${bid.bd_no}` : 'New opportunity'}</h2>
+      <h2 className="text-lg font-bold text-[#0F2041] dark:text-foreground">{bid ? `Edit BD ${bid.bd_no}` : 'New opportunity'}</h2>
+      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-teal-200 bg-teal-50/60 p-3 dark:border-teal-900 dark:bg-teal-950/40">
+        <FileSpreadsheet className="h-5 w-5 text-teal-700" />
+        <p className="min-w-[220px] flex-1 text-xs"><b className="block text-sm">Fill it in Excel instead</b>Get the template, fill all four steps, then import it. You check the form before anything is saved.</p>
+        <Button type="button" size="sm" variant="outline" onClick={() => void getTemplate()}><FileSpreadsheet className="mr-1 h-4 w-4" />Get Excel template</Button>
+        <label className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-full bg-[#0F2041] px-4 text-xs font-semibold text-white hover:bg-[#1D3461]">
+          {reading ? <Spinner /> : <Upload className="h-4 w-4" />}{reading ? 'Reading the file…' : 'Import from Excel'}
+          <input type="file" aria-label="Import from Excel" accept=".xlsx" className="sr-only" disabled={reading}
+            onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void importFile(file); }} />
+        </label>
+      </div>
+      {imported && (
+        <div className={`rounded-xl border p-3 text-xs ${imported.warnings.length ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/30' : 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30'}`} role="status">
+          <p className="font-semibold">{imported.file}: {imported.warnings.length ? `imported, with ${imported.warnings.length} thing(s) to check` : 'imported'}. Not saved yet.</p>
+          {imported.warnings.map(w => <p key={w}>• {w}</p>)}
+        </div>
+      )}
+      <Options id="bd-positions" values={config.lists.positions} />
+      <Options id="bd-countries" values={config.lists.countries} />
+      <Options id="bd-durations" values={config.lists.durations} />
+      <Options id="bd-people" values={people} />
+      <Options id="bd-affiliations" values={AFFILIATIONS} />
       <div className="space-y-2 rounded-xl border bg-card p-3 shadow-sm">
         <div className="flex flex-wrap gap-1.5">
           {STEPS.map((s, i) => <Pill key={s} active={i === step} onClick={() => setStep(i)} className="px-3 py-1.5">{s}</Pill>)}
         </div>
         <Progress value={step + 1} max={STEPS.length} indicatorClassName="bg-teal-600" aria-label="Form progress" />
       </div>
-      <Card className="rounded-xl shadow-sm"><CardContent className="p-4 space-y-4">
+      <div className="space-y-4">
         {step === 0 && (
           <>
-            <div className="grid gap-3 md:grid-cols-2">
-              {text('title', 'Project name / opportunity')}
-              <div className="space-y-1">
-                <Field label="Client or target market">
-                  <Input list="bd-donors" value={v.client_name ?? ''} onChange={e => {
-                    const name = e.target.value;
-                    const donor = donors.find(d => d.name.trim().toLowerCase() === name.trim().toLowerCase());
-                    set({ client_name: name, form: { ...form, partner_id: donor?.id ?? null } });
-                  }} />
-                </Field>
-                <datalist id="bd-donors">{donors.map(d => <option key={d.id} value={d.name} />)}</datalist>
-                {data.donors && v.client_name?.trim() && !form.partner_id && !donors.some(d => d.name.trim().toLowerCase() === v.client_name!.trim().toLowerCase()) && (
-                  <button type="button" className="text-xs underline" onClick={() => void addDonor()}>Add to the donor list shared with CRM</button>
-                )}
+            <Panel title="The opportunity" icon={Building2} body="space-y-3">
+              <div className="grid gap-3 md:grid-cols-2">
+                {text('title', 'Project name / opportunity')}
+                <div className="space-y-1">
+                  <Field label="Client or target market">
+                    <Input list="bd-donors" value={v.client_name ?? ''} onChange={e => {
+                      const name = e.target.value;
+                      const donor = donors.find(d => d.name.trim().toLowerCase() === name.trim().toLowerCase());
+                      set({ client_name: name, form: { ...form, partner_id: donor?.id ?? null } });
+                    }} />
+                  </Field>
+                  <datalist id="bd-donors">{donors.map(d => <option key={d.id} value={d.name} />)}</datalist>
+                  {data.donors && v.client_name?.trim() && !form.partner_id && !donors.some(d => d.name.trim().toLowerCase() === v.client_name!.trim().toLowerCase()) && (
+                    <button type="button" className="text-xs underline" onClick={() => void addDonor()}>Add to the donor list shared with CRM</button>
+                  )}
+                </div>
+                {pick('Client type', 'client_type', config.lists.client_types)}
+                <Field label="Country or area"><Input list="bd-countries" value={v.country ?? ''} onChange={e => set({ country: e.target.value })} /></Field>
+                {text('objective', 'Objective')}
               </div>
-              {text('objective', 'Objective')}
-              {text('country', 'Country or area')}
-              <Field label="Submission type">
-                <select className={select} value={v.submission_type ?? ''} onChange={e => set({ submission_type: e.target.value })}>
-                  <option>Proposal</option><option>EOI</option>
-                </select>
-              </Field>
-              {list('Category', 'category', config.lists.categories)}
-              {list('Priority', 'priority', config.lists.priorities)}
-              <Field label="Assignment type (for example LTA)"><Input value={form.assignment_type} onChange={e => setForm({ assignment_type: e.target.value })} /></Field>
-              <Field label="Expected duration"><Input value={form.duration} onChange={e => setForm({ duration: e.target.value })} /></Field>
-              {text('start_date', 'Start date', 'date')}
-              <Field label="Deadline date and time">
-                <Input type="datetime-local" value={local} onChange={e => { setLocal(e.target.value); set({ tasks: suggest(e.target.value.slice(0, 10)) }); }} />
-              </Field>
-              <Field label="Deadline time zone">
-                <select className={select} value={v.deadline_offset ?? '+00:00'} onChange={e => set({ deadline_offset: e.target.value })}>
-                  {OFFSETS.map(([o, l]) => <option key={o} value={o}>{l}</option>)}
-                </select>
-              </Field>
-              <Field label="Estimated value (optional)">
-                <Input type="number" min={0} value={v.estimated_value ?? ''} onChange={e => set({ estimated_value: e.target.value === '' ? null : Number(e.target.value) })} />
-              </Field>
-              <Field label="Currency"><Input maxLength={3} value={v.currency ?? ''} onChange={e => set({ currency: e.target.value.toUpperCase() })} /></Field>
-              {text('task_responsible', 'Task responsible')}
-              {text('supporting_team', 'Supporting team')}
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <span className="text-xs font-medium">Referred by:</span>
-              {config.lists.referrals.map(r => (
-                <label key={r} className="flex items-center gap-1 text-xs">
-                  <input type="checkbox" checked={form.referrals.includes(r)}
-                    onChange={e => setForm({ referrals: e.target.checked ? [...form.referrals, r] : form.referrals.filter(x => x !== r) })} />{r}
-                </label>
-              ))}
-            </div>
+              <Chips label="Sectors" options={config.lists.sectors} value={form.sectors ?? []} onChange={sectors => setForm({ sectors })} />
+            </Panel>
+            <Panel title="Type and priority" icon={Flag}>
+              <div className="grid gap-3 md:grid-cols-3">
+                <Field label="Submission type">
+                  <select className={select} value={v.submission_type ?? ''} onChange={e => set({ submission_type: e.target.value })}>
+                    {SUBMISSION_TYPES.map(t => <option key={t}>{t}</option>)}
+                  </select>
+                </Field>
+                {list('Category', 'category', config.lists.categories)}
+                {list('Priority', 'priority', config.lists.priorities)}
+                {pick('Assignment type', 'assignment_type', config.lists.assignment_types)}
+                {pick('Expected duration', 'duration', config.lists.durations)}
+                {pick('Proposal language', 'language', config.lists.languages)}
+                {pick('Submission channel', 'channel', config.lists.channels)}
+              </div>
+            </Panel>
+            <Panel title="Dates and value" icon={CalendarDays}>
+              <div className="grid gap-3 md:grid-cols-3">
+                {text('start_date', 'Start date', 'date')}
+                <Field label="Deadline date and time">
+                  <Input type="datetime-local" value={local} onChange={e => { setLocal(e.target.value); set({ tasks: suggest(e.target.value.slice(0, 10)) }); }} />
+                </Field>
+                <Field label="Deadline time zone">
+                  <select className={select} value={v.deadline_offset ?? '+00:00'} onChange={e => set({ deadline_offset: e.target.value })}>
+                    {OFFSETS.map(([o, l]) => <option key={o} value={o}>{l}</option>)}
+                  </select>
+                </Field>
+                <Field label="Estimated value (optional)">
+                  <Input type="number" min={0} value={v.estimated_value ?? ''} onChange={e => set({ estimated_value: e.target.value === '' ? null : Number(e.target.value) })} />
+                </Field>
+                <Field label="Currency">
+                  <select className={select} value={v.currency ?? ''} onChange={e => set({ currency: e.target.value })}>
+                    {[...new Set([config.approvals.currency, 'USD', 'EUR', 'GBP', 'SDG', 'UGX', 'KES', 'CHF', v.currency].filter(Boolean) as string[])].map(c => <option key={c}>{c}</option>)}
+                  </select>
+                </Field>
+              </div>
+            </Panel>
+            <Panel title="Team and source" icon={Users} body="space-y-3">
+              <div className="grid gap-3 md:grid-cols-2">
+                <Field label="Task responsible"><Input list="bd-people" value={v.task_responsible ?? ''} onChange={e => set({ task_responsible: e.target.value })} /></Field>
+              </div>
+              <Chips label="Supporting team" options={teams} value={(v.supporting_team ?? '').split(';').map(x => x.trim()).filter(Boolean)}
+                onChange={list_ => set({ supporting_team: list_.join('; ') })} />
+              <Chips label="Referred by" options={config.lists.referrals} value={form.referrals} onChange={referrals => setForm({ referrals })} />
+            </Panel>
           </>
         )}
         {step === 1 && (
           <>
-            {long('about', 'About the project')}
-            {long('purpose', 'Assignment purpose and objective')}
-            {long('rationale', 'Project rationale and objective')}
-            {long('sow', 'Project description (scope of work)')}
-            {id ? <Attachments bidId={id} editable /> : <p className="text-xs text-muted-foreground">Save the draft to attach files.</p>}
+            <Panel title="About the project" icon={FileText} body="space-y-3">
+              {long('about', 'About the project')}
+              {long('purpose', 'Assignment purpose and objective')}
+              {long('rationale', 'Project rationale and objective')}
+              {long('sow', 'Project description (scope of work)')}
+            </Panel>
+            <Panel title="Files (RFP, ToR and annexes)" icon={Paperclip}>
+              {id ? <Attachments bidId={id} editable /> : <p className="text-xs text-muted-foreground">Save the draft to attach files.</p>}
+            </Panel>
           </>
         )}
         {step === 2 && (
           <>
-            <KeyExperts data={data} bidId={id} rows={form.experts} onChange={experts => setForm({ experts })} />
+            <Panel title="Key experts" icon={Users}><KeyExperts data={data} bidId={id} rows={form.experts} onChange={experts => setForm({ experts })} /></Panel>
             {TABLES.map(table)}
           </>
         )}
         {step === 3 && (
           <>
-            <p className="text-sm font-semibold">Selection checks</p>
+            <Panel title="Selection checks" icon={Target} body="space-y-3">
             {criteria.map((c, i) => (
               <div key={i} className="grid gap-2 md:grid-cols-[1fr_90px_110px_1fr_40px] items-center">
                 <Input aria-label="Check question" value={c.label} onChange={e => setCheck(i, { label: e.target.value })} />
@@ -243,9 +365,9 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
               {result ? `Score ${result.score} (${result.rag.toUpperCase()}) · ${route} approval${route === 2 ? 's' : ''} needed`
                 : `Answer every check, with weights adding up to 100 (now ${criteria.reduce((s, c) => s + c.weight, 0)}), to see the score and route.`}
             </p>
+            </Panel>
             {table(WRITING)}
-            <div className="space-y-2">
-              <p className="text-sm font-semibold">Suggested task dates</p>
+            <Panel title="Suggested task dates" icon={CalendarDays} body="space-y-2">
               {left !== null && left <= config.calendar.weekend_work_days && !v.weekend_working && (
                 <p className="text-xs text-amber-700">Only {left} days left. Consider turning on weekend working.</p>
               )}
@@ -263,10 +385,17 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
                 </div>
               ))}
               {local && <Button type="button" size="sm" variant="outline" onClick={() => set({ tasks: suggest() })}>Suggest dates again</Button>}
+            </Panel>
+            <div className={`rounded-xl border p-3 text-sm ${missing.length ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/30' : 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30'}`}>
+              <p className="flex items-center gap-1.5 font-semibold">
+                {missing.length ? <CircleAlert className="h-4 w-4 text-amber-700" /> : <CheckCircle2 className="h-4 w-4 text-emerald-700" />}
+                {missing.length ? 'Still needed before Go/No-Go' : 'Ready. Save, review, then send for Go/No-Go.'}
+              </p>
+              {missing.map(m => <p key={m} className="text-xs">• {m}</p>)}
             </div>
           </>
         )}
-      </CardContent></Card>
+      </div>
       <div className="flex flex-wrap gap-2">
         {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}><ChevronLeft className="mr-1 h-4 w-4" />Previous</Button>}
         {step < 3 && <Button type="button" variant="outline" onClick={() => setStep(step + 1)}>Next step<ChevronRight className="ml-1 h-4 w-4" /></Button>}

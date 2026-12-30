@@ -10,7 +10,8 @@ import type { BdData } from './data';
 
 export const registerRow = (b: Bid) => ({
   'BD No.': b.bd_no, Category: b.category ?? '', Objective: b.objective ?? '', 'Client / market': b.client_name ?? '',
-  Opportunity: b.title, 'Go/No-Go': goLabel(b), Priority: b.priority ?? '', 'Task responsible': b.task_responsible ?? '',
+  Opportunity: b.title, Country: b.country ?? '', Sectors: (b.form?.sectors ?? []).join('; '),
+  'Estimated value': b.estimated_value ? `${b.currency ?? ''} ${Number(b.estimated_value).toLocaleString()}`.trim() : '', 'Go/No-Go': goLabel(b), Priority: b.priority ?? '', 'Task responsible': b.task_responsible ?? '',
   'Supporting team': b.supporting_team ?? '', 'Start date': b.start_date ?? '',
   Deadline: deadlineLocal(b.deadline, b.deadline_offset).replace('T', ' '), Status: statusLabel(b),
   'Challenges and next steps': b.next_steps ?? '',

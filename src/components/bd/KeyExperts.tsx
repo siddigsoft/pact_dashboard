@@ -29,7 +29,6 @@ export function KeyExperts({ data, rows, bidId, onChange }: { data: BdData; rows
 
   return (
     <div className="space-y-2">
-      <p className="text-sm font-semibold">Key experts</p>
       {experts.length > 0 && (
         <select aria-label="Add from experts database" className={select} value="" onChange={e => pick(e.target.value)}>
           <option value="">Add from the experts database…</option>
@@ -44,7 +43,7 @@ export function KeyExperts({ data, rows, bidId, onChange }: { data: BdData; rows
           <div key={i} className="space-y-1">
             <div className="flex flex-wrap gap-2 md:flex-nowrap">
               {COLUMNS.map(([col, label]) => (
-                <Input key={col} aria-label={`Key experts: ${label}`} placeholder={label} value={r[col] ?? ''}
+                <Input key={col} aria-label={`Key experts: ${label}`} placeholder={label} list={col === 'position' || col === 'role' ? 'bd-positions' : undefined} value={r[col] ?? ''}
                   onChange={e => (col === 'name' ? rename(i, e.target.value) : edit(i, { [col]: e.target.value }))} />
               ))}
               {r.expert_id && (

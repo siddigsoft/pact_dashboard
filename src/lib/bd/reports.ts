@@ -27,10 +27,11 @@ export function stageDurations(bids: Bid[], activity: ActivityRow[]) {
 }
 
 /** Result counts grouped by donor, country or category. */
-export function resultsBy(bids: Bid[], key: 'client_name' | 'country' | 'category') {
+export function resultsBy(bids: Bid[], key: 'client_name' | 'country' | 'category' | 'sector') {
   const groups = new Map<string, { name: string; Won: number; Lost: number; Open: number; 'Not pursued': number }>();
-  for (const b of bids) {
-    const name = (b[key] as string) || 'Not set';
+  // A bid with several sectors counts once in each
+  const entries = bids.flatMap(b => (key === 'sector' ? (b.form?.sectors?.length ? b.form.sectors : ['Not set']) : [(b[key] as string) || 'Not set']).map(name => [name, b] as const));
+  for (const [name, b] of entries) {
     const g = groups.get(name) ?? { name, Won: 0, Lost: 0, Open: 0, 'Not pursued': 0 };
     if (b.status === 'won') g.Won++;
     else if (['lost', 'deadline_missed'].includes(b.status)) g.Lost++;

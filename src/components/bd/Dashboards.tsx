@@ -67,12 +67,14 @@ function Bars({ entries, empty }: { entries: [string, number][]; empty: string }
 export function Overview({ data, open, userId, create }: { data: BdData; open: (id: string) => void; userId?: string; create?: () => void }) {
   const [filter, setFilter] = useState({ category: '', priority: '', country: '', client_name: '' });
   const [person, setPerson] = useState('');
+  const [sector, setSector] = useState('');
   const [drill, setDrill] = useState<string | null>(null);
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>('all');
   const since = period === 'all' ? '' : period === 'year' ? `${new Date().getFullYear()}-01-01`
     : new Date(Date.now() - Number(period) * 86400000).toISOString().slice(0, 10);
   const bids = data.bids.filter(b => (!since || (b.created_at ?? '') >= since)
     && (Object.keys(filter) as (keyof typeof filter)[]).every(k => !filter[k] || b[k] === filter[k])
+    && (!sector || !!b.form?.sectors?.includes(sector))
     && (!person || involves(b, person, data.tasks, data.members, data.decisions, data.people)));
   const unique = (k: keyof Bid) => [...new Set(data.bids.map(b => b[k]).filter(Boolean))] as string[];
   const signs = data.members.some(m => m.role === 'final_signer' && m.user_id === userId);
@@ -114,7 +116,7 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
   return (
     <div className="space-y-4">
       <FilterBar label="Period:" icon={Calendar}
-        onClear={(period !== 'all' || !!person || Object.values(filter).some(Boolean)) && (() => { setPeriod('all'); setPerson(''); setFilter({ category: '', priority: '', country: '', client_name: '' }); })}>
+        onClear={(period !== 'all' || !!person || !!sector || Object.values(filter).some(Boolean)) && (() => { setPeriod('all'); setPerson(''); setSector(''); setFilter({ category: '', priority: '', country: '', client_name: '' }); })}>
         {PERIODS.map(([key, label]) => <Pill key={key} active={period === key} onClick={() => setPeriod(key)}>{label}</Pill>)}
         <span className="mx-1 h-5 w-px bg-border" />
         {(['category', 'client_name', 'priority', 'country'] as const).map(k => (
@@ -123,6 +125,10 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
             {unique(k).map(v => <option key={v}>{v}</option>)}
           </select>
         ))}
+        <select aria-label="Filter by sector" className={selectClass} value={sector} onChange={e => setSector(e.target.value)}>
+          <option value="">Any sector</option>
+          {[...new Set(data.bids.flatMap(b => b.form?.sectors ?? []))].sort().map(x => <option key={x}>{x}</option>)}
+        </select>
         <select aria-label="Filter by person" className={selectClass} value={person} onChange={e => setPerson(e.target.value)}>
           <option value="">Any person</option>
           {[...new Set(data.members.map(m => m.user_id))].map(id => <option key={id} value={id}>{data.people[id] ?? 'Unknown user'}</option>)}
@@ -203,10 +209,11 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
         </Panel>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         <Panel title="Top clients"><Bars entries={spread('client_name')} empty="No bids yet." /></Panel>
         <Panel title="Countries"><Bars entries={spread('country')} empty="No bids yet." /></Panel>
         <Panel title="Categories"><Bars entries={spread('category')} empty="No bids yet." /></Panel>
+        <Panel title="Sectors"><Bars entries={Object.entries(bids.flatMap(b => b.form?.sectors ?? []).reduce<Record<string, number>>((m, x) => ({ ...m, [x]: (m[x] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]).slice(0, 6)} empty="No sectors yet." /></Panel>
         <Panel title="Priorities"><Bars entries={spread('priority')} empty="No bids yet." /></Panel>
       </div>
 

@@ -74,7 +74,8 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
 
   const f = bid.form ?? {};
   const info: [string, unknown][] = [
-    ['Client', bid.client_name], ['Country', bid.country], ['Category', bid.category], ['Submission type', bid.submission_type],
+    ['Client', bid.client_name], ['Client type', f.client_type], ['Country', bid.country], ['Sectors', f.sectors?.join(', ')],
+    ['Proposal language', f.language], ['Submission channel', f.channel], ['Category', bid.category], ['Submission type', bid.submission_type],
     ['Priority', bid.priority], ['Deadline', bid.deadline && `${deadlineLocal(bid.deadline, bid.deadline_offset).replace('T', ' ')} (UTC${bid.deadline_offset})`],
     ['Estimated value', bid.estimated_value && `${bid.currency} ${Number(bid.estimated_value).toLocaleString()}`],
     ['Objective', bid.objective], ['Assignment type', f.assignment_type], ['Duration', f.duration], ['Referred by', f.referrals?.join(', ')],

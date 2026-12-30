@@ -24,7 +24,7 @@ const COLUMNS: [string, string[]][] = [
 export function Reports({ data, open }: { data: BdData; open: (id: string) => void }) {
   const { toast } = useToast();
   const [view, setView] = useState<(typeof VIEWS)[number][0]>('board');
-  const [f, setF] = useState({ from: '', to: '', category: '', client_name: '', country: '', priority: '', person: '' });
+  const [f, setF] = useState({ from: '', to: '', category: '', client_name: '', country: '', priority: '', person: '', sector: '' });
   const [month, setMonth] = useState(() => todayIso().slice(0, 7));
   const [withTasks, setWithTasks] = useState(true);
   const [picked, setPicked] = useState<string | null>(null);
@@ -44,6 +44,7 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
 
   const bids = data.bids.filter(b => (!f.from || (b.created_at ?? '') >= f.from) && (!f.to || (b.created_at ?? '').slice(0, 10) <= f.to)
     && (['category', 'client_name', 'country', 'priority'] as const).every(k => !f[k] || b[k] === f[k])
+    && (!f.sector || !!b.form?.sectors?.includes(f.sector))
     && (!f.person || involves(b, f.person, data.tasks, data.members, data.decisions, data.people)));
   const ids = new Set(bids.map(b => b.id));
   const tasks = data.tasks.filter(t => ids.has(t.bid_id));
@@ -102,7 +103,7 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
   return (
     <div className="space-y-4">
       <FilterBar label="Filters:" icon={Filter}
-        onClear={Object.values(f).some(Boolean) && (() => setF({ from: '', to: '', category: '', client_name: '', country: '', priority: '', person: '' }))}
+        onClear={Object.values(f).some(Boolean) && (() => setF({ from: '', to: '', category: '', client_name: '', country: '', priority: '', person: '', sector: '' }))}
         actions={
           <ReportExportGate resource="crm">
             <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={excel} data-testid="button-export-bd-report-excel"><FileSpreadsheet className="mr-1 h-3.5 w-3.5 text-emerald-700" />Excel</Button>
@@ -118,6 +119,10 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
             {unique(k).map(v => <option key={v}>{v}</option>)}
           </select>
         ))}
+        <select aria-label="Report sector" className={select} value={f.sector} onChange={e => setF({ ...f, sector: e.target.value })}>
+          <option value="">Any sector</option>
+          {[...new Set(data.bids.flatMap(b => b.form?.sectors ?? []))].sort().map(x => <option key={x}>{x}</option>)}
+        </select>
         <select aria-label="Report person" className={select} value={f.person} onChange={e => setF({ ...f, person: e.target.value })}>
           <option value="">Any person</option>
           {[...new Set(data.members.map(m => m.user_id))].map(id => <option key={id} value={id}>{data.people[id] ?? 'Unknown user'}</option>)}
@@ -216,7 +221,7 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
               </ResponsiveContainer>
             ) : <p className="py-6 text-center text-muted-foreground">Appears once bids move between steps.</p>}
           </Panel>
-          {([['client_name', 'Results by donor'], ['country', 'Results by country'], ['category', 'Results by category']] as const).map(([key, title]) => (
+          {([['client_name', 'Results by donor'], ['country', 'Results by country'], ['category', 'Results by category'], ['sector', 'Results by sector']] as const).map(([key, title]) => (
             <Panel key={key} title={title}>
               {bids.length ? (
                 <ResponsiveContainer width="100%" height={260}>
