@@ -3,6 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { dispatchNotification } from '@/lib/notify';
 import { mergeBdConfig, type BdConfig, type BdMember } from '@/lib/bd/settings';
 import type { Bid, TaskRow } from '@/lib/bd/bids';
+import type { Expert, ExpertFile } from '@/lib/bd/experts';
 
 // The generated database types do not include the BD tables yet
 export const db = supabase as any;
@@ -14,6 +15,8 @@ export interface Decision {
 export interface BdData {
   bids: Bid[]; decisions: Decision[]; pending: { bid_id: string; slot: string }[];
   tasks: TaskRow[]; config: BdConfig; saved: boolean; members: BdMember[]; people: Record<string, string>;
+  /** null until the experts SQL file has been run; the rest of the pipeline works without it. */
+  experts: Expert[] | null; expertFiles: ExpertFile[]; expertDob: Record<string, string>;
 }
 
 export function useBdData() {
@@ -37,8 +40,15 @@ export function useBdData() {
       return;
     }
     const [bids, decisions, pending, settings, members, profiles, tasks] = results;
+    const [experts, files, dobs] = await Promise.all([
+      db.from('bd_experts').select('*').order('full_name'),
+      db.from('bd_expert_files').select('*'),
+      db.from('bd_expert_private').select('expert_id, date_of_birth'),
+    ]);
     setProblem(null);
     setData({
+      experts: experts.error ? null : experts.data ?? [], expertFiles: files.data ?? [],
+      expertDob: Object.fromEntries((dobs.data ?? []).filter((d: any) => d.date_of_birth).map((d: any) => [d.expert_id, d.date_of_birth])),
       bids: bids.data ?? [], decisions: decisions.data ?? [], pending: pending.data ?? [], tasks: tasks.data ?? [],
       config: mergeBdConfig(settings.data?.config), saved: !!settings.data, members: members.data ?? [],
       people: Object.fromEntries((profiles.data ?? []).map((p: any) => [p.id, p.full_name || p.email])),

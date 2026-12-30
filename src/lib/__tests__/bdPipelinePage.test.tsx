@@ -29,7 +29,7 @@ vi.mock('@/integrations/supabase/client', () => ({
       const q: any = {
         select: () => q, eq: () => q, order: () => q, limit: () => q,
         single: () => { one = true; return q; }, maybeSingle: () => { one = true; return q; },
-        then: (r: any) => r({ data: table === 'bd_tasks' ? tasks : table === 'bd_bids' ? (one ? bid : [bid, running]) : table === 'bd_settings' ? { config: DEFAULT_BD_CONFIG } : [], error: null }),
+        then: (r: any) => r({ data: table === 'bd_experts' ? [{ id: 'e1', full_name: 'Sample Expert', profession: 'Economist', years_experience: 8, relationship: 'external', languages: [], education: [], employment: [], assignments: [] }] : table === 'bd_tasks' ? tasks : table === 'bd_bids' ? (one ? bid : [bid, running]) : table === 'bd_settings' ? { config: DEFAULT_BD_CONFIG } : [], error: null }),
       };
       return q;
     },
@@ -76,5 +76,17 @@ describe('BD Pipeline screens', () => {
     expect(await screen.findByText('Finish the tasks to send to quality check')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Done: Budget'));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('bd_task_done', { p_task: 't1', p_done: true }));
+  });
+  it('lists experts and opens a record', async () => {
+    show('/bd-pipeline?tab=experts');
+    fireEvent.click(await screen.findByText('Sample Expert'));
+    expect(await screen.findByText('Create a CV in Word')).toBeTruthy();
+    expect(screen.getByText('Not on any bid yet.')).toBeTruthy();
+  });
+  it('adds an expert from the database to a bid', async () => {
+    show('/bd-pipeline?bid=new');
+    fireEvent.click(await screen.findByText('3. Team and delivery'));
+    fireEvent.change(screen.getByLabelText('Add from experts database'), { target: { value: 'e1' } });
+    expect(screen.getByLabelText('Key experts: Name')).toHaveProperty('value', 'Sample Expert');
   });
 });

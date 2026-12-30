@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { approvalsNeeded, deadlineLocal, ownerLabel, scoreBid, suggestTasks, todayIso, daysLeft, type Bid, type BidFormData, type Criterion, type Row } from '@/lib/bd/bids';
 import { Attachments } from './Attachments';
+import { KeyExperts } from './KeyExperts';
 import { db, type BdData } from './data';
 
 const STEPS = ['1. Opportunity', '2. About the project', '3. Team and delivery', '4. Selection and plan'];
@@ -16,8 +17,7 @@ const EMPTY_FORM: BidFormData = {
   referrals: [], assignment_type: '', duration: '', about: '', purpose: '', rationale: '', sow: '',
   experts: [], support: [], deliverables: [], partners: [], writing: [],
 };
-const TABLES: { key: 'experts' | 'support' | 'deliverables' | 'partners' | 'writing'; title: string; columns: [string, string][] }[] = [
-  { key: 'experts', title: 'Key experts', columns: [['name', 'Name'], ['position', 'Position'], ['profession', 'Profession'], ['role', 'Role'], ['experience', 'Experience']] },
+const TABLES: { key: 'support' | 'deliverables' | 'partners' | 'writing'; title: string; columns: [string, string][] }[] = [
   { key: 'support', title: 'Supporting roles', columns: [['name', 'Name'], ['position', 'Position'], ['profession', 'Profession'], ['role', 'Role'], ['experience', 'Experience']] },
   { key: 'deliverables', title: 'Deliverables and phasing', columns: [['task', 'Phase or task'], ['deliverable', 'Deliverable'], ['duration', 'Duration'], ['payment', 'Payment %']] },
   { key: 'partners', title: 'Consortium partners', columns: [['name', 'Name'], ['competency', 'Core competency'], ['country', 'Country'], ['contact', 'Contact']] },
@@ -170,7 +170,12 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
             {id ? <Attachments bidId={id} editable /> : <p className="text-xs text-muted-foreground">Save the draft to attach files.</p>}
           </>
         )}
-        {step === 2 && TABLES.map(table)}
+        {step === 2 && (
+          <>
+            <KeyExperts data={data} bidId={id} rows={form.experts} onChange={experts => setForm({ experts })} />
+            {TABLES.map(table)}
+          </>
+        )}
         {step === 3 && (
           <>
             <p className="text-sm font-semibold">Selection checks</p>

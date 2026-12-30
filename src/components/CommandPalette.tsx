@@ -194,6 +194,7 @@ const ALL_PAGES: PageEntry[] = [
   { title: 'BD Pipeline', url: '/bd-pipeline', icon: Handshake, group: 'CRM', keywords: ['bd', 'bid', 'tender', 'proposal', 'eoi', 'rfp'] },
   { title: 'BD Register', url: '/bd-pipeline?tab=register', icon: ClipboardList, group: 'CRM', keywords: ['bd', 'bid', 'tender', 'register'] },
   { title: 'BD Selected Projects', url: '/bd-pipeline?tab=selected', icon: ListChecks, group: 'CRM', keywords: ['bd', 'progress', 'go'] },
+  { title: 'BD Key Experts', url: '/bd-pipeline?tab=experts', icon: Users, group: 'CRM', keywords: ['bd', 'expert', 'cv', 'consultant'] },
   { title: 'ODK Dashboard', url: '/odk-dashboard', icon: Map, group: 'Data & Reports', keywords: ['odk', 'field team', 'submissions', 'coverage'] },
 
   // ── Administration ─────────────────────────────────────────────────────────

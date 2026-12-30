@@ -144,7 +144,7 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
       {tables.some(([, rows]) => rows?.length) && (
         <Block title="Team and delivery">
           {tables.filter(([, rows]) => rows?.length).map(([title, rows]) => (
-            <div key={title}><p className="font-semibold">{title}</p>{rows!.map((r, i) => <p key={i}>{Object.values(r).filter(Boolean).join(' · ')}</p>)}</div>
+            <div key={title}><p className="font-semibold">{title}</p>{rows!.map((r, i) => <p key={i}>{Object.entries(r).filter(([k, v]) => k !== 'expert_id' && v).map(([, v]) => v).join(' · ')}</p>)}</div>
           ))}
         </Block>
       )}
