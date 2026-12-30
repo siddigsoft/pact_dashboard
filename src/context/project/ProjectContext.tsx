@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import { stageAfterProjectCreated } from '@/lib/crmStages';
 import { Project, ProjectActivity, SubActivity } from '@/types/project';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
@@ -217,11 +218,15 @@ export const ProjectProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       // If converting from a CRM opportunity, update the opportunity stage (don't block UI)
       if (project.crmOpportunityId) {
-        const newStage = project.projectType === 'proposal' ? 'proposal' : 'negotiating';
+        const { stage, onlyFrom } = stageAfterProjectCreated(project.projectType);
         void supabase
           .from('crm_opportunities')
-          .update({ stage: newStage, updated_at: new Date().toISOString() })
-          .eq('id', project.crmOpportunityId);
+          .update({ stage, updated_at: new Date().toISOString() })
+          .eq('id', project.crmOpportunityId)
+          .in('stage', onlyFrom)
+          .then(({ error: stageError }) => {
+            if (stageError) console.warn('[ProjectContext] CRM stage not updated:', stageError.message);
+          });
       }
 
       // Optimistic list update — do not await full get_all_projects refetch

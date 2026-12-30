@@ -2044,7 +2044,7 @@ export default function PortfolioDashboard() {
               { id: 'portfolio',  icon: Briefcase,       label: 'Projects',  badge: kpis.stalled > 0 ? kpis.stalled : undefined },
               { id: 'people',     icon: Users,           label: 'People',    badge: peopleStats.pendingLeave > 0 ? peopleStats.pendingLeave : undefined },
               { id: 'partners',   icon: Handshake,       label: 'Partners & CRM' },
-              { id: 'pipeline',   icon: TrendingUp,      label: 'Business Pipeline', badge: data.crmOpptys.filter((o: any) => ['negotiating','won'].includes(o.stage)).length > 0 ? data.crmOpptys.filter((o: any) => ['negotiating','won'].includes(o.stage)).length : undefined },
+              { id: 'pipeline',   icon: TrendingUp,      label: 'Business Pipeline', badge: data.crmOpptys.filter((o: any) => ['negotiation','won'].includes(o.stage)).length > 0 ? data.crmOpptys.filter((o: any) => ['negotiation','won'].includes(o.stage)).length : undefined },
               { id: 'risk',       icon: ShieldAlert,     label: 'Risk & Safety', badge: kpis.openIncidents > 0 ? kpis.openIncidents : undefined },
               { id: 'tasks',      icon: CheckSquare,     label: 'Tasks', badge: taskStats.overdueCount > 0 ? taskStats.overdueCount : undefined },
             ].map(t => (
@@ -3837,7 +3837,7 @@ export default function PortfolioDashboard() {
               {/* CRM ↔ Projects bridge stats */}
               <SectionCard icon={Briefcase} title="CRM → Projects Bridge" action={() => navigate('/projects/create')} actionLabel="New Project">
                 <StatRow label="Won Opportunities" value={data.crmOpptys.filter((o: any) => o.stage === 'won').length} color="text-emerald-600" />
-                <StatRow label="In Negotiation" value={data.crmOpptys.filter((o: any) => o.stage === 'negotiating').length} color="text-blue-600" />
+                <StatRow label="In Negotiation" value={data.crmOpptys.filter((o: any) => o.stage === 'negotiation').length} color="text-blue-600" />
                 <StatRow label="Projects with CRM Link" value={enriched.filter(p => !!p.crm_opportunity_id).length} color="text-purple-600" />
                 <StatRow label="Projects from Partners" value={enriched.filter(p => !!p.partner_id).length} color="text-[#1D3461]" />
               </SectionCard>
@@ -3862,11 +3862,11 @@ export default function PortfolioDashboard() {
             </div>
 
             {/* Won / Negotiating opportunities — ready to convert */}
-            {data.crmOpptys.filter((o: any) => ['won', 'negotiating'].includes(o.stage)).length > 0 && (
+            {data.crmOpptys.filter((o: any) => ['won', 'negotiation'].includes(o.stage)).length > 0 && (
               <SectionCard icon={FolderPlus} title="Opportunities Ready to Convert" action={() => navigate('/crm/opportunities')} actionLabel="Open CRM Opportunities">
                 <div className="space-y-2 mt-1">
                   {data.crmOpptys
-                    .filter((o: any) => ['won', 'negotiating'].includes(o.stage))
+                    .filter((o: any) => ['won', 'negotiation'].includes(o.stage))
                     .map((o: any) => {
                       const stageCfg = CRM_STAGE_CFG[o.stage] ?? { label: o.stage, color: '#94a3b8' };
                       const linkedProject = enriched.find(p => p.crm_opportunity_id === o.id);

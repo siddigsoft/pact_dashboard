@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useProjectContext } from '@/context/project/ProjectContext';
 import type { ProjectType } from '@/types/project';
+import { nextStages } from '@/lib/crmStages';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -233,10 +234,8 @@ export default function CRMOpportunities() {
     }
   };
 
-  const advanceStage = async (o: Opportunity) => {
-    const idx = STAGES.findIndex(s => s.value === o.stage);
-    if (idx === -1 || idx >= STAGES.length - 1) return;
-    const newStage = STAGES[idx + 1].value;
+  const advanceStage = async (o: Opportunity, newStage: string) => {
+    if (newStage === 'lost' && !confirm(`Mark "${o.title}" as Lost?`)) return;
     const { error } = await supabase.from('crm_opportunities').update({ stage: newStage, updated_at: new Date().toISOString() }).eq('id', o.id);
     if (error) { toast({ title: 'Failed to advance stage', description: error.message, variant: 'destructive' }); return; }
     load();
@@ -365,8 +364,6 @@ export default function CRMOpportunities() {
                   </div>
                   <div className="space-y-2">
                     {items.map(o => {
-                      const stageIdx = STAGES.findIndex(s => s.value === o.stage);
-                      const canAdvance = stageIdx < STAGES.length - 1;
                       const isConverted = convertedOppIds.has(o.id);
                       return (
                         <Card key={o.id} className="hover:shadow-md transition-shadow cursor-default">
@@ -395,12 +392,14 @@ export default function CRMOpportunities() {
                                 </span>
                               )}
                             </div>
-                            {canAdvance && o.stage !== 'lost' && (
-                              <button onClick={() => advanceStage(o)}
-                                className="mt-2 w-full text-xs text-blue-600 hover:text-blue-700 flex items-center justify-center gap-1 py-1 rounded hover:bg-blue-50 transition-colors">
-                                Move to {STAGES[stageIdx + 1]?.label} <ArrowRight className="h-3 w-3" />
+                            {nextStages(o.stage).map(next => (
+                              <button key={next} onClick={() => advanceStage(o, next)}
+                                className={`mt-2 w-full text-xs flex items-center justify-center gap-1 py-1 rounded transition-colors ${
+                                  next === 'lost' ? 'text-red-600 hover:text-red-700 hover:bg-red-50' : 'text-blue-600 hover:text-blue-700 hover:bg-blue-50'
+                                }`}>
+                                Move to {STAGES.find(s => s.value === next)?.label} <ArrowRight className="h-3 w-3" />
                               </button>
-                            )}
+                            ))}
                             {(o.stage === 'won' || o.stage === 'negotiation') && (
                               <button
                                 onClick={() => isConverted ? createProjectFromOpp(o) : convertToProject(o)}
