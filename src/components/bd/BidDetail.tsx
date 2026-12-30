@@ -21,7 +21,7 @@ const COLUMN_LABELS: Record<string, string> = {
   name: 'Name', position: 'Position', profession: 'Profession', role: 'Role', experience: 'Experience', cv: 'CV', task: 'Phase or task', deliverable: 'Deliverable',
   duration: 'Duration', payment: 'Payment %', competency: 'Core competency', country: 'Country', contact: 'Contact', section: 'Section', deadline: 'Deadline', affiliation: 'Affiliation',
 };
-const Block = ({ title, subtitle, icon, children }: { title: string; subtitle?: string; icon: LucideIcon; children: React.ReactNode }) => <Panel title={title} subtitle={subtitle} icon={icon} body="space-y-2">{children}</Panel>;
+const Block = ({ title, subtitle, icon, children }: { title: string; subtitle?: string; icon: LucideIcon; children: React.ReactNode }) => <Panel title={title} subtitle={subtitle} icon={icon} body="space-y-2" collapsible>{children}</Panel>;
 
 export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
   bid: Bid; data: BdData; access: BdAccess; onBack: () => void; onEdit: () => void; reload: () => Promise<void>;

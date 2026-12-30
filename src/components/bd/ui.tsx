@@ -1,6 +1,6 @@
 // The shared look of the BD Pipeline screens: the Executive & SMT design, plus loading states.
 import { useState } from 'react';
-import { FilterX, Loader2, type LucideIcon } from 'lucide-react';
+import { ChevronDown, FilterX, Loader2, type LucideIcon } from 'lucide-react';
 import { Button, type ButtonProps } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -41,19 +41,29 @@ export const KpiRow = ({ children }: { children: React.ReactNode }) => <div clas
 /** Buttons inside the BD Pipeline: squared corners and PACT navy instead of black pills. */
 export const BD_BUTTONS = '[&_button.rounded-full]:rounded-md [&_button.bg-black]:!bg-[#1D3461] [&_button.bg-black]:!text-white [&_button.bg-black:hover]:!bg-[#0F2041] [&_button.text-sm]:font-semibold';
 
-export function Panel({ title, subtitle, icon: Icon, children, className, body }: {
-  title: React.ReactNode; subtitle?: string; icon?: LucideIcon; children: React.ReactNode; className?: string; body?: string;
+export function Panel({ title, subtitle, icon: Icon, children, className, body, collapsible }: {
+  title: React.ReactNode; subtitle?: string; collapsible?: boolean; icon?: LucideIcon; children: React.ReactNode; className?: string; body?: string;
 }) {
+  const [open, setOpen] = useState(true);
   return (
     <Card className={cn('overflow-hidden rounded-xl shadow-sm', className)}>
-      <CardHeader className="flex-row items-center gap-3 space-y-0 border-b-2 border-teal-500 bg-gradient-to-r from-[#0F2041] via-[#1D3461] to-[#0f5e59] px-4 py-3">
+      <CardHeader className="relative flex-row items-center gap-3 space-y-0 border-b-2 border-teal-500 bg-gradient-to-r from-[#0F2041] via-[#1D3461] to-[#0f5e59] px-4 py-3">
         {Icon && <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/20"><Icon className="h-[18px] w-[18px] text-emerald-300" /></span>}
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <CardTitle className="text-[15px] font-semibold leading-tight tracking-tight text-white">{title}</CardTitle>
           {subtitle && <p className="mt-0.5 text-xs text-slate-300">{subtitle}</p>}
         </div>
+        {collapsible && (
+          <>
+            <ChevronDown aria-hidden className={cn('h-5 w-5 shrink-0 text-white transition-transform motion-reduce:transition-none', !open && '-rotate-90')} />
+            {/* The whole header is the switch */}
+            <button type="button" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${typeof title === 'string' ? title : 'section'}`}
+              onClick={() => setOpen(!open)} className="absolute inset-0 !mt-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-emerald-300" />
+          </>
+        )}
       </CardHeader>
-      <CardContent className={cn('space-y-1 p-4 text-sm', body)}>{children}</CardContent>
+      {/* Hidden, not removed, so anything typed inside is kept */}
+      <CardContent className={cn('space-y-1 p-4 text-sm', body, !open && 'hidden')}>{children}</CardContent>
     </Card>
   );
 }

@@ -52,7 +52,7 @@ export function UpdateDelivery({ bid, data, reload }: { bid: Bid; data: BdData; 
   };
 
   return (
-    <Panel title={label} icon={Pencil} body="space-y-4">
+    <Panel collapsible title={label} icon={Pencil} body="space-y-4">
       {!won && (
         <div className="space-y-1">
           <p className="text-sm font-semibold">Key experts</p>
