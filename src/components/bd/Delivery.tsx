@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { ActionButton, Panel } from './ui';
 import type { BdAccess } from '@/hooks/use-bd-access';
+import { SectionWork, sectionStatus } from './SectionWork';
 import { STAGES, ownerLabel, progress, stageIndex, todayIso, type Bid, type TaskRow } from '@/lib/bd/bids';
 import { BD_ROLES, type BdRole } from '@/lib/bd/settings';
 import { db, notifyBd, type BdData } from './data';
@@ -16,9 +17,14 @@ const BEFORE_SUBMISSION = ['draft', 'returned', 'smt_review', 'hold', 'preparati
 const RESULT_LABELS: Record<string, string> = { won: 'Won', lost: 'Lost', shortlisted: 'Shortlisted', deadline_missed: 'Deadline missed', cancelled: 'Cancelled' };
 type Action = 'submission' | 'result' | 'deadline' | 'clarification' | null;
 
-export function Delivery({ bid, data, access, busy, run, open }: {
+export function Delivery({ bid, data, access, busy, run, open, reload }: {
   bid: Bid; data: BdData; access: BdAccess; busy: boolean; run: Run; open: (id: string) => void;
+  reload: () => Promise<void>;
 }) {
+  const [section, setSection] = useState<string | null>(null);
+  // Undefined until the section SQL file has been run
+  const isSection = (t: TaskRow) => t.stage !== undefined && t.name.startsWith('Writing: ');
+  const mine = (t: TaskRow) => (t.assignee ? t.assignee === access.user : access.roles.includes(t.owner));
   const tasks = data.tasks.filter(t => t.bid_id === bid.id);
   const has = (role: string) => access.roles.includes(role);
   const lead = has('bd_lead');
@@ -46,7 +52,7 @@ export function Delivery({ bid, data, access, busy, run, open }: {
   const parent = data.bids.find(b => b.id === bid.parent_id);
   const openWork = tasks.some(t => t.kind === 'work' && !t.done_at);
   const openConditions = tasks.some(t => t.kind === 'condition' && !t.done_at);
-  const canTick = (t: TaskRow) => !['qa', 'signoff', 'submission'].includes(t.kind) && ((t.assignee ? t.assignee === access.user : has(t.owner)) || lead || access.admin)
+  const canTick = (t: TaskRow) => !['qa', 'signoff', 'submission'].includes(t.kind) && ((!isSection(t) && mine(t)) || lead || access.admin)
     && (t.kind === 'clarification' ? bid.status === 'submitted' : live && bid.status !== 'submitted' && !bid.signed_off_at);
   const results = [
     ...(lead && bid.status === 'submitted' ? ['won', 'lost', ...(bid.submission_type === 'EOI' ? ['shortlisted'] : [])] : []),
@@ -82,8 +88,19 @@ export function Delivery({ bid, data, access, busy, run, open }: {
                   <span className="block text-xs text-muted-foreground">{t.assignee ? personName(t.assignee) : `${ownerLabel(t.owner)}: ${names(t.owner)}`}</span>
                 </span>
                 <span className={`text-xs ${!t.done_at && t.due && t.due < todayIso() ? 'text-red-700 font-bold' : ''}`}>{t.due ?? 'no date'}</span>
+                {isSection(t) && (
+                  <>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${sectionStatus(t)[1]}`}>{sectionStatus(t)[0]}</span>
+                    <button type="button" className="text-xs font-semibold underline" aria-expanded={section === t.id}
+                      onClick={() => setSection(section === t.id ? null : t.id)}>{section === t.id ? 'Close section' : 'Open section'}</button>
+                  </>
+                )}
                 {(lead || access.admin) && live && !t.done_at && (
                   <button type="button" className="text-xs underline" onClick={() => setTask({ id: t.id, name: t.name, owner: t.owner, due: t.due ?? '', person: t.assignee ?? '' })}>Edit</button>
+                )}
+                {isSection(t) && section === t.id && (
+                  <SectionWork bid={bid} task={t} userId={access.user} canWork={mine(t) || lead || access.admin} reviewer={lead || access.admin}
+                    leads={people('bd_lead')} writers={t.assignee ? [t.assignee] : people(t.owner)} names={data.people} reload={reload} />
                 )}
               </div>
             ))}

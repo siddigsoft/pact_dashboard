@@ -6,6 +6,13 @@ import { LineSkeleton, Spinner } from './ui';
 import { Progress } from '@/components/ui/progress';
 import { db } from './data';
 
+/** A unique, plain-ASCII storage name that still reads like the original. */
+export function storageName(name: string) {
+  const ext = /\.[a-z0-9]{1,8}$/i.exec(name)?.[0] ?? '';
+  const stem = name.slice(0, name.length - ext.length).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'file';
+  return `${Date.now()}__${stem}${ext}`;
+}
+
 /** Files are stored as <bid id>/<time>__<name>; the database decides who may read or change them. */
 export function Attachments({ bidId, editable, canAdd = false }: { bidId: string; editable: boolean; canAdd?: boolean }) {
   const { toast } = useToast();
@@ -14,7 +21,8 @@ export function Attachments({ bidId, editable, canAdd = false }: { bidId: string
   const bucket = db.storage.from('bd-attachments');
   const load = useCallback(async () => {
     const { data } = await db.storage.from('bd-attachments').list(bidId);
-    setFiles(data ?? []);
+    // Section drafts sit in their own folder and are listed on their task
+    setFiles((data ?? []).filter((f: { name: string }) => f.name !== 'tasks'));
   }, [bidId]);
   useEffect(() => { void load(); }, [load]);
 
@@ -23,10 +31,7 @@ export function Attachments({ bidId, editable, canAdd = false }: { bidId: string
     const chosen = Array.from(list ?? []);
     for (const [index, file] of chosen.entries()) {
       setProgress({ done: index, total: chosen.length });
-      // Storage keys must be plain ASCII
-      const ext = /\.[a-z0-9]{1,8}$/i.exec(file.name)?.[0] ?? '';
-      const stem = file.name.slice(0, file.name.length - ext.length).replace(/[^a-zA-Z0-9._-]+/g, '_').replace(/^_+|_+$/g, '') || 'file';
-      const { error } = await bucket.upload(`${bidId}/${Date.now()}__${stem}${ext}`, file);
+      const { error } = await bucket.upload(`${bidId}/${storageName(file.name)}`, file);
       if (error) fail(`Could not upload ${file.name}`, error.message);
     }
     await load();

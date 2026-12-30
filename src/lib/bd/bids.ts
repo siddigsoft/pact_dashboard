@@ -10,6 +10,8 @@ export interface TaskRow {
   done_at: string | null; done_by: string | null; note: string | null; position: number;
   /** A named person (writing sections); otherwise everyone in the owner role. */
   assignee?: string | null;
+  /** Writing tasks only: in_progress, review or changes. */
+  stage?: string | null;
 }
 export interface BidFormData {
   partner_id?: string | null;

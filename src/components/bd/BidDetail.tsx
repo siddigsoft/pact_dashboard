@@ -139,7 +139,7 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
 
       <CrmPanel bid={bid} canEdit={access.edit} reload={reload} />
 
-      <Delivery bid={bid} data={data} access={access} busy={busy} run={run} open={open} />
+      <Delivery bid={bid} data={data} access={access} busy={busy} run={run} open={open} reload={reload} />
 
       <Block title="Opportunity" icon={ClipboardList}>
         <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
