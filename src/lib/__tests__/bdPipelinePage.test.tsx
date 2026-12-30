@@ -16,7 +16,8 @@ const tasks = [
   { id: 't2', bid_id: 'b2', name: 'Kickoff', owner: 'bd_lead', due: '2098-12-01', kind: 'work', done_at: 'x', position: 0 },
 ];
 const rpc = vi.fn(async (name: string) => ({
-  data: name === 'bd_donors' ? [{ id: 'p1', name: 'UNICEF' }]
+  data: name === 'bd_reminder_status' ? { enabled: false, scheduled: true, last_run_at: null, last_sent: null, last_error: null }
+    : name === 'bd_donors' ? [{ id: 'p1', name: 'UNICEF' }]
     : name === 'bd_crm_info' ? { linked: null, confirmed_new: false, matches: [{ id: 'o1', title: 'Similar CRM item', stage: 'prospect', partner_name: 'Client' }] }
     : name === 'bd_my_pending' ? [{ bid_id: 'b1', slot: 'single' }] : name === 'bd_save_bid' ? 'b1' : name === 'bd_decide' ? 'preparation' : null,
   error: null,
@@ -29,7 +30,7 @@ vi.mock('@/integrations/supabase/client', () => ({
     from: (table: string) => {
       let one = false;
       const q: any = {
-        select: () => q, eq: () => q, order: () => q, limit: () => q,
+        range: () => q, select: () => q, eq: () => q, order: () => q, limit: () => q,
         single: () => { one = true; return q; }, maybeSingle: () => { one = true; return q; },
         then: (r: any) => r({ data: table === 'bd_experts' ? [{ id: 'e1', full_name: 'Sample Expert', profession: 'Economist', years_experience: 8, relationship: 'external', languages: [], education: [], employment: [], assignments: [] }] : table === 'bd_tasks' ? tasks : table === 'bd_bids' ? (one ? bid : [bid, running]) : table === 'bd_settings' ? { config: DEFAULT_BD_CONFIG } : [], error: null }),
       };
@@ -58,7 +59,7 @@ describe('BD Pipeline screens', () => {
   });
   it('shows the register and selected projects', async () => {
     const a = show('/bd-pipeline?tab=register');
-    expect(await screen.findByText('Challenges and next steps')).toBeTruthy();
+    expect(await screen.findByRole('columnheader', { name: 'Challenges and next steps' })).toBeTruthy();
     a.unmount();
     show('/bd-pipeline?tab=selected');
     expect(await screen.findByText('1 of 2 tasks (50%)')).toBeTruthy();
@@ -106,5 +107,24 @@ describe('BD Pipeline screens', () => {
     fireEvent.click(screen.getByText('Save draft'));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('bd_save_bid',
       expect.objectContaining({ p_bid: expect.objectContaining({ title: 'With donor', form: expect.objectContaining({ partner_id: 'p1' }) }) })));
+  });
+  it('shows each report view', async () => {
+    show('/bd-pipeline?tab=reports');
+    expect(await screen.findByText('Quality check (0)')).toBeTruthy();
+    fireEvent.click(screen.getByText('Calendar'));
+    expect(screen.getByText('Show task dates')).toBeTruthy();
+    fireEvent.click(screen.getByText('Workload'));
+    expect(screen.getByText('Workload by person')).toBeTruthy();
+    fireEvent.click(screen.getByText('Charts'));
+    expect(screen.getByText('Results by donor')).toBeTruthy();
+  });
+  it('lists the bids behind a dashboard number and hides a register column', async () => {
+    const a = show('/bd-pipeline');
+    fireEvent.click(await screen.findByText('Open pipeline'));
+    expect(screen.getByText('Open pipeline: 2 bid(s)')).toBeTruthy();
+    a.unmount();
+    show('/bd-pipeline?tab=register');
+    fireEvent.click(await screen.findByLabelText('Objective'));
+    expect(screen.queryByRole('columnheader', { name: 'Objective' })).toBeNull();
   });
 });

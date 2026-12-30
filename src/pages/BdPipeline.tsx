@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { Briefcase, ClipboardList, Download, FileSpreadsheet, LayoutDashboard, ListChecks, Loader2, Plus, RefreshCw, Settings, Users } from 'lucide-react';
+import { Briefcase, ClipboardList, Download, FileSpreadsheet, LayoutDashboard, ListChecks, Loader2, Plus, RefreshCw, Settings, Users, BarChart3 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,8 @@ import { exportToExcel } from '@/utils/report-export';
 import { IN_PROGRESS, OPEN, daysLeft, type Bid } from '@/lib/bd/bids';
 import { useBdData } from '@/components/bd/data';
 import { Experts } from '@/components/bd/Experts';
+import { Reports } from '@/components/bd/Reports';
+import { ReminderSettings } from '@/components/bd/ReminderSettings';
 import BdPipelineSettings from './BdPipelineSettings';
 
 const Message = ({ text }: { text: string }) => <p className="p-6 text-sm">{text}</p>;
@@ -44,6 +46,7 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
     { key: 'overview', label: 'Executive & SMT', icon: LayoutDashboard },
     { key: 'selected', label: `Selected projects${data ? ` (${bids.filter(b => IN_PROGRESS.includes(b.status)).length})` : ''}`, icon: ListChecks },
     { key: 'register', label: `Register${data ? ` (${bids.length})` : ''}`, icon: ClipboardList },
+    { key: 'reports', label: 'Reports', icon: BarChart3 },
     ...(access.admin || access.roles.some(r => /^(bd_|approver_|final_signer)/.test(r))
       ? [{ key: 'experts', label: `Experts${data?.experts ? ` (${data.experts.length})` : ''}`, icon: Users }] : []),
     ...(access.admin ? [{ key: 'settings', label: 'Settings', icon: Settings }] : []),
@@ -53,7 +56,7 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
   const bid = data?.bids.find(b => b.id === bidId);
 
   let body: React.ReactNode;
-  if (tab === 'settings') body = <BdPipelineSettings />;
+  if (tab === 'settings') body = <><BdPipelineSettings />{access.admin && <div className="max-w-4xl"><ReminderSettings /></div>}</>;
   else if (problem) body = <div className="space-y-2"><p className="text-sm text-destructive">{problem}</p><Button type="button" variant="outline" onClick={() => void reload()}>Reload</Button></div>;
   else if (!data) body = <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
   else if (tab === 'experts' && tabs.some(t => t.key === 'experts') && !bidId) body = (
@@ -63,6 +66,7 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
   else if (access.edit && (bidId === 'new' || (bid && editing))) body = <BidForm key={bidId} bid={bid ?? null} data={data} onDone={async id => { await reload(); go(id ? { bid: id } : {}); }} />;
   else if (bid) body = <BidDetail key={bid.id} bid={bid} data={data} access={access} reload={reload} onBack={() => go({})} open={open} onEdit={() => go({ bid: bid.id, edit: '1' })} />;
   else if (tab === 'register') body = <Register data={data} canEdit={access.edit} open={open} create={() => go({ bid: 'new' })} />;
+  else if (tab === 'reports') body = <Reports data={data} open={open} />;
   else if (tab === 'selected') body = <SelectedProjects data={data} open={open} />;
   else body = <Overview data={data} open={open} userId={userId} create={create} />;
 

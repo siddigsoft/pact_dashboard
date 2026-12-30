@@ -30,12 +30,12 @@ const leftText = (b: Bid) => {
 };
 const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : null);
 
-function Kpi({ label, value, note, icon: Icon, tone, bar }: {
-  label: string; value: string | number; note: string; icon: LucideIcon; tone: keyof typeof TONES; bar?: number | null;
+function Kpi({ label, value, note, icon: Icon, tone, bar, onClick }: {
+  label: string; value: string | number; note: string; icon: LucideIcon; tone: keyof typeof TONES; bar?: number | null; onClick: () => void;
 }) {
   const [box, text, fill] = TONES[tone];
   return (
-    <div className={`rounded-xl border p-4 shadow-sm ${box}`}>
+    <button type="button" onClick={onClick} className={`rounded-xl border p-4 text-left shadow-sm transition hover:shadow-md ${box}`}>
       <div className="flex items-start justify-between gap-2">
         <p className={`text-xs font-medium ${text}`}>{label}</p>
         <Icon className={`h-4 w-4 ${text}`} />
@@ -43,7 +43,7 @@ function Kpi({ label, value, note, icon: Icon, tone, bar }: {
       <p className={`mt-1 text-2xl font-bold ${text}`}>{value}</p>
       {bar !== undefined && <div className="mt-1 h-1.5 rounded bg-slate-200/70"><div className={`h-1.5 rounded ${fill}`} style={{ width: `${bar ?? 0}%` }} /></div>}
       <p className="mt-1 text-[11px] text-muted-foreground">{note}</p>
-    </div>
+    </button>
   );
 }
 
@@ -98,7 +98,8 @@ function Bars({ entries, empty }: { entries: [string, number][]; empty: string }
 }
 
 export function Overview({ data, open, userId, create }: { data: BdData; open: (id: string) => void; userId?: string; create?: () => void }) {
-  const [filter, setFilter] = useState({ category: '', priority: '', country: '' });
+  const [filter, setFilter] = useState({ category: '', priority: '', country: '', client_name: '' });
+  const [drill, setDrill] = useState<string | null>(null);
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>('all');
   const since = period === 'all' ? '' : period === 'year' ? `${new Date().getFullYear()}-01-01`
     : new Date(Date.now() - Number(period) * 86400000).toISOString().slice(0, 10);
@@ -147,9 +148,9 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
             className={`rounded-md px-2.5 py-1 text-xs font-semibold ${period === key ? 'bg-teal-700 text-white' : 'bg-muted text-muted-foreground'}`}>{label}</button>
         ))}
         <span className="mx-1 h-5 w-px bg-border" />
-        {(['category', 'priority', 'country'] as const).map(k => (
-          <select key={k} aria-label={`Filter by ${k}`} className={select} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}>
-            <option value="">Any {k}</option>
+        {(['category', 'client_name', 'priority', 'country'] as const).map(k => (
+          <select key={k} aria-label={`Filter by ${k === 'client_name' ? 'client' : k}`} className={select} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}>
+            <option value="">Any {k === 'client_name' ? 'client' : k}</option>
             {unique(k).map(v => <option key={v}>{v}</option>)}
           </select>
         ))}
@@ -164,13 +165,30 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
-        <Kpi label="Open pipeline" value={count(OPEN)} note={money(bids.filter(b => OPEN.includes(b.status)))} icon={Layers} tone="navy" />
-        <Kpi label="Awaiting decision" value={count(['smt_review', 'hold'])} note={`${waiting.length} waiting for you`} icon={Gavel} tone="amber" />
-        <Kpi label="Selected, in progress" value={running.length} note={`${taskProgress.done} of ${taskProgress.total} tasks done`} icon={CheckCircle2} tone="teal" bar={taskProgress.percent} />
-        <Kpi label="At risk" value={atRisk.length} note={`${atRisk.filter(b => healthOf(data, b) === 'Red').length} red`} icon={AlertTriangle} tone="red" />
-        <Kpi label="Go rate" value={goRate === null ? '—' : `${goRate}%`} note={`${went} Go · ${refused} No-Go`} icon={Target} tone="navy" bar={goRate} />
-        <Kpi label="Win rate" value={winRate === null ? '—' : `${winRate}%`} note={`${won} won · ${money(bids.filter(b => b.status === 'won'))}`} icon={Trophy} tone="green" bar={winRate} />
+        <Kpi onClick={() => setDrill(drill === 'open' ? null : 'open')} label="Open pipeline" value={count(OPEN)} note={money(bids.filter(b => OPEN.includes(b.status)))} icon={Layers} tone="navy" />
+        <Kpi onClick={() => setDrill(drill === 'decision' ? null : 'decision')} label="Awaiting decision" value={count(['smt_review', 'hold'])} note={`${waiting.length} waiting for you`} icon={Gavel} tone="amber" />
+        <Kpi onClick={() => setDrill(drill === 'running' ? null : 'running')} label="Selected, in progress" value={running.length} note={`${taskProgress.done} of ${taskProgress.total} tasks done`} icon={CheckCircle2} tone="teal" bar={taskProgress.percent} />
+        <Kpi onClick={() => setDrill(drill === 'risk' ? null : 'risk')} label="At risk" value={atRisk.length} note={`${atRisk.filter(b => healthOf(data, b) === 'Red').length} red`} icon={AlertTriangle} tone="red" />
+        <Kpi onClick={() => setDrill(drill === 'go' ? null : 'go')} label="Go rate" value={goRate === null ? '—' : `${goRate}%`} note={`${went} Go · ${refused} No-Go`} icon={Target} tone="navy" bar={goRate} />
+        <Kpi onClick={() => setDrill(drill === 'won' ? null : 'won')} label="Win rate" value={winRate === null ? '—' : `${winRate}%`} note={`${won} won · ${money(bids.filter(b => b.status === 'won'))}`} icon={Trophy} tone="green" bar={winRate} />
       </div>
+
+      {drill && (() => {
+        const groups: Record<string, [string, Bid[]]> = {
+          open: ['Open pipeline', bids.filter(b => OPEN.includes(b.status))],
+          decision: ['Awaiting decision', bids.filter(b => ['smt_review', 'hold'].includes(b.status))],
+          running: ['Selected, in progress', running],
+          risk: ['At risk', atRisk],
+          go: ['Go and No-Go', bids.filter(b => ['Go', 'Conditional Go', 'No-Go'].includes(goLabel(b)))],
+          won: ['Won and lost', bids.filter(b => ['won', 'lost'].includes(b.status))],
+        };
+        const [title, list] = groups[drill];
+        return (
+          <Panel title={`${title}: ${list.length} bid(s)`}>
+            {list.length ? list.map(b => <BidLine key={b.id} bid={b} open={open} note={`${statusLabel(b)} · ${b.client_name ?? ''}`} />) : <Empty />}
+          </Panel>
+        );
+      })()}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Panel title={`Needs your decision (${waiting.length})`} icon={Gavel}>
