@@ -9,6 +9,7 @@ import type { BdAccess } from '@/hooks/use-bd-access';
 import { STATUS_LABELS, deadlineLocal, goLabel, ownerLabel, statusLabel, type Bid, type Row } from '@/lib/bd/bids';
 import type { BdRole } from '@/lib/bd/settings';
 import { Delivery } from './Delivery';
+import { CrmPanel } from './CrmPanel';
 import { Attachments } from './Attachments';
 import { db, notifyBd, type BdData } from './data';
 
@@ -123,6 +124,8 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
           ))}
         </Block>
       )}
+
+      <CrmPanel bid={bid} canEdit={access.edit} reload={reload} />
 
       <Delivery bid={bid} data={data} access={access} busy={busy} run={run} open={open} />
 

@@ -9,6 +9,7 @@ export interface TaskRow {
   done_at: string | null; done_by: string | null; note: string | null; position: number;
 }
 export interface BidFormData {
+  partner_id?: string | null;
   referrals: string[]; assignment_type: string; duration: string; about: string; purpose: string; rationale: string; sow: string;
   experts: Row[]; support: Row[]; deliverables: Row[]; partners: Row[]; writing: Row[];
 }
@@ -23,6 +24,7 @@ export interface Bid {
   version: number; score: number | null; rag: string | null; approvals_needed: number | null;
   signed_off_at?: string | null; client_submitted_at?: string | null; submission_method?: string | null; submission_proof?: string | null;
   outcome_reason?: string | null; lessons?: string | null; partner_review?: boolean; parent_id?: string | null;
+  partner_id?: string | null; crm_opportunity_id?: string | null;
   conditions: { text: string }[]; created_at: string; updated_at: string; submitted_at: string | null; decided_at: string | null;
 }
 

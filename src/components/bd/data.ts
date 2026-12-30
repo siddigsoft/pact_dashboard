@@ -16,6 +16,8 @@ export interface BdData {
   bids: Bid[]; decisions: Decision[]; pending: { bid_id: string; slot: string }[];
   tasks: TaskRow[]; config: BdConfig; saved: boolean; members: BdMember[]; people: Record<string, string>;
   /** null until the experts SQL file has been run; the rest of the pipeline works without it. */
+  /** The donor list shared with CRM; null until the CRM SQL file has been run. */
+  donors: { id: string; name: string }[] | null;
   experts: Expert[] | null; expertFiles: ExpertFile[]; expertDob: Record<string, string>;
 }
 
@@ -40,13 +42,15 @@ export function useBdData() {
       return;
     }
     const [bids, decisions, pending, settings, members, profiles, tasks] = results;
-    const [experts, files, dobs] = await Promise.all([
+    const [experts, files, dobs, donors] = await Promise.all([
       db.from('bd_experts').select('*').order('full_name'),
       db.from('bd_expert_files').select('*'),
       db.from('bd_expert_private').select('expert_id, date_of_birth'),
+      db.rpc('bd_donors'),
     ]);
     setProblem(null);
     setData({
+      donors: donors.error ? null : donors.data ?? [],
       experts: experts.error ? null : experts.data ?? [], expertFiles: files.data ?? [],
       expertDob: Object.fromEntries((dobs.data ?? []).filter((d: any) => d.date_of_birth).map((d: any) => [d.expert_id, d.date_of_birth])),
       bids: bids.data ?? [], decisions: decisions.data ?? [], pending: pending.data ?? [], tasks: tasks.data ?? [],

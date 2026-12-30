@@ -52,6 +52,16 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
   const changedChecks = JSON.stringify(criteria.map(c => [c.label, c.weight])) !== JSON.stringify(config.scoring.criteria.map(c => [c.label, c.weight]));
   const suggest = (date = local.slice(0, 10), weekend = !!v.weekend_working) => suggestTasks(date, todayIso(), config, weekend);
 
+  const [added, setAdded] = useState<{ id: string; name: string }[]>([]);
+  const donors = [...(data.donors ?? []), ...added];
+  const addDonor = async () => {
+    const name = v.client_name!.trim();
+    const { data: donorId, error } = await db.rpc('bd_add_donor', { p_name: name });
+    if (error) return toast({ title: 'Not added', description: error.message, variant: 'destructive' });
+    setAdded(x => [...x, { id: donorId, name }]);
+    setForm({ partner_id: donorId });
+  };
+
   const save = async (close: boolean) => {
     if (!v.title?.trim()) { toast({ title: 'A project name is required', variant: 'destructive' }); setStep(0); return; }
     setSaving(true);
@@ -122,7 +132,19 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
           <>
             <div className="grid gap-3 md:grid-cols-2">
               {text('title', 'Project name / opportunity')}
-              {text('client_name', 'Client or target market')}
+              <div className="space-y-1">
+                <Field label="Client or target market">
+                  <Input list="bd-donors" value={v.client_name ?? ''} onChange={e => {
+                    const name = e.target.value;
+                    const donor = donors.find(d => d.name.trim().toLowerCase() === name.trim().toLowerCase());
+                    set({ client_name: name, form: { ...form, partner_id: donor?.id ?? null } });
+                  }} />
+                </Field>
+                <datalist id="bd-donors">{donors.map(d => <option key={d.id} value={d.name} />)}</datalist>
+                {data.donors && v.client_name?.trim() && !form.partner_id && !donors.some(d => d.name.trim().toLowerCase() === v.client_name!.trim().toLowerCase()) && (
+                  <button type="button" className="text-xs underline" onClick={() => void addDonor()}>Add to the donor list shared with CRM</button>
+                )}
+              </div>
               {text('objective', 'Objective')}
               {text('country', 'Country or area')}
               <Field label="Submission type">

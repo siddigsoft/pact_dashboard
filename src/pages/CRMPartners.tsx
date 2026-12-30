@@ -267,7 +267,7 @@ export default function CRMPartners() {
   const deletePartner = async (id: string) => {
     if (!confirm('Delete this partner? All engagements will also be removed.')) return;
     const { error } = await supabase.from('crm_partners').delete().eq('id', id);
-    if (error) toast({ title: 'Error deleting', variant: 'destructive' });
+    if (error) toast({ title: 'Error deleting', description: error.code === '23503' ? 'This partner is linked to opportunities or BD Pipeline bids.' : error.message, variant: 'destructive' });
     else {
       toast({ title: 'Partner removed' });
       if (selectedPartner?.id === id) setSelectedPartner(null);

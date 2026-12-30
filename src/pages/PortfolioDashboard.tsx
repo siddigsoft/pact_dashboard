@@ -164,6 +164,7 @@ const CRM_STAGE_CFG: Record<string, { label: string; color: string }> = {
   negotiation: { label: 'Negotiation', color: '#f59e0b' },
   won:         { label: 'Won',         color: '#34d399' },
   lost:        { label: 'Lost',        color: '#f87171' },
+  not_pursued: { label: 'Not pursued', color: '#64748b' },
 };
 
 function safeDate(s: string | null | undefined): Date | null {

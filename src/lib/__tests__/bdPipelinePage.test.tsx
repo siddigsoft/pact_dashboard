@@ -16,7 +16,9 @@ const tasks = [
   { id: 't2', bid_id: 'b2', name: 'Kickoff', owner: 'bd_lead', due: '2098-12-01', kind: 'work', done_at: 'x', position: 0 },
 ];
 const rpc = vi.fn(async (name: string) => ({
-  data: name === 'bd_my_pending' ? [{ bid_id: 'b1', slot: 'single' }] : name === 'bd_save_bid' ? 'b1' : name === 'bd_decide' ? 'preparation' : null,
+  data: name === 'bd_donors' ? [{ id: 'p1', name: 'UNICEF' }]
+    : name === 'bd_crm_info' ? { linked: null, confirmed_new: false, matches: [{ id: 'o1', title: 'Similar CRM item', stage: 'prospect', partner_name: 'Client' }] }
+    : name === 'bd_my_pending' ? [{ bid_id: 'b1', slot: 'single' }] : name === 'bd_save_bid' ? 'b1' : name === 'bd_decide' ? 'preparation' : null,
   error: null,
 }));
 vi.mock('@/integrations/supabase/client', () => ({
@@ -88,5 +90,21 @@ describe('BD Pipeline screens', () => {
     fireEvent.click(await screen.findByText('3. Team and delivery'));
     fireEvent.change(screen.getByLabelText('Add from experts database'), { target: { value: 'e1' } });
     expect(screen.getByLabelText('Key experts: Name')).toHaveProperty('value', 'Sample Expert');
+  });
+  it('asks to link a similar CRM opportunity or confirm it is new', async () => {
+    Object.assign(bid, { status: 'draft' });
+    show('/bd-pipeline?bid=b1');
+    fireEvent.click(await screen.findByText('None of these, it is new'));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('bd_link_opportunity', { p_id: 'b1', p_opportunity: null, p_confirm_new: true }));
+    Object.assign(bid, { status: 'smt_review' });
+  });
+  it('links the chosen donor to the bid', async () => {
+    show('/bd-pipeline?bid=new');
+    fireEvent.change(await screen.findByLabelText('Project name / opportunity'), { target: { value: 'With donor' } });
+    fireEvent.change(screen.getByLabelText('Client or target market'), { target: { value: 'unicef' } });
+    fireEvent.click(screen.getByText('4. Selection and plan'));
+    fireEvent.click(screen.getByText('Save draft'));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('bd_save_bid',
+      expect.objectContaining({ p_bid: expect.objectContaining({ title: 'With donor', form: expect.objectContaining({ partner_id: 'p1' }) }) })));
   });
 });

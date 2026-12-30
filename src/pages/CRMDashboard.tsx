@@ -27,6 +27,7 @@ const STAGE_COLORS: Record<string, string> = {
   negotiation: 'bg-yellow-400',
   won: 'bg-green-500',
   lost: 'bg-red-400',
+  not_pursued: 'bg-slate-400',
 };
 
 const ENGAGEMENT_EMOJI: Record<string, string> = {
@@ -75,7 +76,7 @@ export default function CRMDashboard() {
       const dist: Record<string, number> = {};
       (partners || []).forEach((p: any) => { dist[p.type] = (dist[p.type] || 0) + 1; });
 
-      const openOpps = (opportunities || []).filter((o: any) => !['won', 'lost'].includes(o.stage));
+      const openOpps = (opportunities || []).filter((o: any) => !['won', 'lost', 'not_pursued'].includes(o.stage));
       const pipelineValue = openOpps.reduce((s: number, o: any) => s + (o.value_usd || 0), 0);
 
       setStats({
@@ -274,7 +275,7 @@ export default function CRMDashboard() {
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-sm font-semibold">{o.value_usd ? fmtCurrency(o.value_usd) : '—'}</p>
-                    <p className="text-xs text-muted-foreground capitalize">{o.stage}</p>
+                    <p className="text-xs text-muted-foreground capitalize">{o.stage.replace('_', ' ')}</p>
                   </div>
                 </div>
               ))}

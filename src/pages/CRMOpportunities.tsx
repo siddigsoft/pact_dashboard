@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { useProjectContext } from '@/context/project/ProjectContext';
 import type { ProjectType } from '@/types/project';
+import { useBdAccess } from '@/hooks/use-bd-access';
+import { canStartProposal, useBdCrmLinks } from '@/hooks/use-bd-crm-links';
 import { nextStages } from '@/lib/crmStages';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +45,7 @@ const STAGES = [
   { value: 'negotiation', label: 'Negotiation', color: 'bg-yellow-500', badge: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30' },
   { value: 'won', label: 'Won', color: 'bg-green-500', badge: 'bg-green-100 text-green-700 dark:bg-green-900/30' },
   { value: 'lost', label: 'Lost', color: 'bg-red-400', badge: 'bg-red-100 text-red-700 dark:bg-red-900/30' },
+  { value: 'not_pursued', label: 'Not pursued', color: 'bg-slate-400', badge: 'bg-slate-100 text-slate-600 dark:bg-slate-800' },
 ];
 
 const BLANK = {
@@ -100,6 +103,29 @@ export default function CRMOpportunities() {
     }
     return ids;
   }, [allProjects]);
+
+  const bdLinks = useBdCrmLinks();
+  const { data: bdAccess } = useBdAccess(currentUser?.id);
+  const startProposal = async (o: Opportunity) => {
+    const { data, error } = await (supabase as any).rpc('bd_start_from_opportunity', { p_opportunity: o.id });
+    if (error) { toast({ title: 'Proposal not started', description: error.message, variant: 'destructive' }); return; }
+    navigate(`/bd-pipeline?tab=register&bid=${data}&edit=1`);
+  };
+  const bdControls = (o: Opportunity) => {
+    const link = bdLinks[o.id];
+    return (
+      <>
+        {link && (
+          <button type="button" className="mt-1 text-xs font-medium underline" onClick={() => navigate(`/bd-pipeline?tab=register&bid=${link.bid_id}`)}>
+            BD {link.bd_no}: stage set by BD Pipeline
+          </button>
+        )}
+        {bdAccess?.edit && canStartProposal(o.stage, link) && (
+          <button type="button" className="mt-1 w-full rounded border py-1 text-xs hover:bg-muted" onClick={() => void startProposal(o)}>Start proposal</button>
+        )}
+      </>
+    );
+  };
 
   const load = async () => {
     setLoading(true);
@@ -171,7 +197,7 @@ export default function CRMOpportunities() {
     }
     if (!confirm('Delete this opportunity?')) return;
     const { error } = await supabase.from('crm_opportunities').delete().eq('id', id);
-    if (error) toast({ title: 'Error deleting', variant: 'destructive' });
+    if (error) toast({ title: 'Error deleting', description: error.code === '23503' ? 'It is linked to a record elsewhere, such as a BD Pipeline bid.' : error.message, variant: 'destructive' });
     else { toast({ title: 'Opportunity deleted' }); load(); }
   };
 
@@ -258,7 +284,7 @@ export default function CRMOpportunities() {
 
   const setF = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }));
 
-  const totalPipeline = filtered.filter(o => !['won','lost'].includes(o.stage)).reduce((s, o) => s + (o.value_usd || 0), 0);
+  const totalPipeline = filtered.filter(o => !['won','lost','not_pursued'].includes(o.stage)).reduce((s, o) => s + (o.value_usd || 0), 0);
   const totalWon = filtered.filter(o => o.stage === 'won').reduce((s, o) => s + (o.value_usd || 0), 0);
 
   return (
@@ -271,7 +297,7 @@ export default function CRMOpportunities() {
             </div>
             <div>
               <h1 className="text-2xl font-bold">Pipeline</h1>
-              <p className="text-blue-200 text-sm">{opps.filter(o => !['won','lost'].includes(o.stage)).length} open opportunities</p>
+              <p className="text-blue-200 text-sm">{opps.filter(o => !['won','lost','not_pursued'].includes(o.stage)).length} open opportunities</p>
             </div>
           </div>
           <div className="flex gap-2">
@@ -392,7 +418,8 @@ export default function CRMOpportunities() {
                                 </span>
                               )}
                             </div>
-                            {nextStages(o.stage).map(next => (
+                            {bdControls(o)}
+                            {!bdLinks[o.id] && nextStages(o.stage).map(next => (
                               <button key={next} onClick={() => advanceStage(o, next)}
                                 className={`mt-2 w-full text-xs flex items-center justify-center gap-1 py-1 rounded transition-colors ${
                                   next === 'lost' ? 'text-red-600 hover:text-red-700 hover:bg-red-50' : 'text-blue-600 hover:text-blue-700 hover:bg-blue-50'
@@ -458,6 +485,7 @@ export default function CRMOpportunities() {
                         {o.description && <p className="text-xs text-muted-foreground mt-1 line-clamp-1">{o.description}</p>}
                       </div>
                       <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+                        {bdControls(o)}
                         <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${stage?.badge}`}>{stage?.label}</span>
                         <span className="text-sm font-bold">{o.value_usd ? fmtCurrency(o.value_usd) : '—'}</span>
                         {(o.stage === 'won' || o.stage === 'negotiation') && (
@@ -522,10 +550,10 @@ export default function CRMOpportunities() {
               </div>
               <div>
                 <Label>Stage</Label>
-                <Select value={form.stage} onValueChange={v => setF('stage', v)}>
+                <Select value={form.stage} onValueChange={v => setF('stage', v)} disabled={!!(editing && bdLinks[editing.id])}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {STAGES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+                    {STAGES.filter(s => s.value !== 'not_pursued' || form.stage === 'not_pursued').map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
