@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, FileText } from 'lucide-react';
+import { BarChart3, CalendarDays, ChevronLeft, ChevronRight, Columns3, Download, FileSpreadsheet, FileText, Filter, Layers, ListChecks, Send, Trophy, Users } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ActionButton, FilterBar, Kpi, KpiRow, LineSkeleton, Panel, Pill, selectClass as select, tableHead } from './ui';
 import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import { useToast } from '@/hooks/use-toast';
 import { bidHealth, deadlineLocal, goLabel, money, statusLabel, todayIso, type Bid } from '@/lib/bd/bids';
@@ -14,17 +14,12 @@ import { downloadReport } from '@/lib/bd/word';
 import { registerRow } from './Register';
 import { db, type BdData } from './data';
 
-const select = 'h-8 rounded-md border border-input bg-background px-2 text-xs';
-const VIEWS = [['board', 'Board by stage'], ['calendar', 'Calendar'], ['workload', 'Workload'], ['charts', 'Charts']] as const;
+const VIEWS = [['board', 'Board by stage', Columns3], ['calendar', 'Calendar', CalendarDays], ['workload', 'Workload', Users], ['charts', 'Charts', BarChart3]] as const;
 const COLUMNS: [string, string[]][] = [
   ['Draft', ['draft', 'returned']], ['SMT review', ['smt_review', 'hold']], ['Preparation', ['preparation']], ['Quality check', ['quality_check']],
   ['Final sign-off', ['final_signoff']], ['Submitted', ['submitted', 'shortlisted']], ['Won', ['won']], ['Lost', ['lost', 'deadline_missed']],
   ['Not pursued', ['no_go', 'cancelled']],
 ];
-
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
-  return <Card className="rounded-xl shadow-sm"><CardHeader className="pb-2"><CardTitle className="text-sm">{title}</CardTitle></CardHeader><CardContent className="text-sm">{children}</CardContent></Card>;
-}
 
 export function Reports({ data, open }: { data: BdData; open: (id: string) => void }) {
   const { toast } = useToast();
@@ -33,7 +28,7 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
   const [month, setMonth] = useState(() => todayIso().slice(0, 7));
   const [withTasks, setWithTasks] = useState(true);
   const [picked, setPicked] = useState<string | null>(null);
-  const [activity, setActivity] = useState<ActivityRow[]>([]);
+  const [activity, setActivity] = useState<ActivityRow[] | null>(null);
   useEffect(() => {
     void (async () => {
       const all: ActivityRow[] = [];
@@ -54,7 +49,7 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
   const tasks = data.tasks.filter(t => ids.has(t.bid_id));
   const unique = (k: 'category' | 'client_name' | 'country' | 'priority') => [...new Set(data.bids.map(b => b[k]).filter(Boolean))] as string[];
   const load = workload(bids, tasks, data.members, data.people);
-  const durations = stageDurations(bids, activity);
+  const durations = stageDurations(bids, activity ?? []);
   const bidName = (b: Bid) => `BD ${b.bd_no} · ${b.title}`;
   const health = (b: Bid) => bidHealth(b, data.config, todayIso(), tasks.filter(t => t.bid_id === b.id), new Set(data.members.map(m => m.role)));
 
@@ -106,7 +101,15 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 shadow-sm">
+      <FilterBar label="Filters:" icon={Filter}
+        onClear={Object.values(f).some(Boolean) && (() => setF({ from: '', to: '', category: '', client_name: '', country: '', priority: '', person: '' }))}
+        actions={
+          <ReportExportGate resource="crm">
+            <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={excel} data-testid="button-export-bd-report-excel"><FileSpreadsheet className="mr-1 h-3.5 w-3.5 text-emerald-700" />Excel</Button>
+            <Button type="button" size="sm" variant="outline" className="h-8 text-xs" onClick={pdf} data-testid="button-export-bd-report-pdf"><Download className="mr-1 h-3.5 w-3.5 text-indigo-700" />PDF</Button>
+            <ActionButton size="sm" variant="outline" className="h-8 text-xs" onClick={word} data-testid="button-export-bd-report-word"><FileText className="mr-1 h-3.5 w-3.5 text-sky-700" />Word</ActionButton>
+          </ReportExportGate>
+        }>
         <label className="text-xs">Added from <input type="date" className={select} value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></label>
         <label className="text-xs">to <input type="date" className={select} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></label>
         {([['category', 'category'], ['client_name', 'client'], ['country', 'country'], ['priority', 'priority']] as const).map(([k, l]) => (
@@ -119,16 +122,15 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
           <option value="">Any person</option>
           {[...new Set(data.members.map(m => m.user_id))].map(id => <option key={id} value={id}>{data.people[id] ?? 'Unknown user'}</option>)}
         </select>
-        <div className="ml-auto flex gap-2">
-          <ReportExportGate resource="crm">
-            <Button type="button" size="sm" variant="outline" onClick={excel} data-testid="button-export-bd-report-excel"><FileSpreadsheet className="mr-1 h-4 w-4" />Excel</Button>
-            <Button type="button" size="sm" variant="outline" onClick={pdf} data-testid="button-export-bd-report-pdf"><Download className="mr-1 h-4 w-4" />PDF</Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => void word()} data-testid="button-export-bd-report-word"><FileText className="mr-1 h-4 w-4" />Word</Button>
-          </ReportExportGate>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {VIEWS.map(([key, label]) => <Button key={key} type="button" size="sm" variant={view === key ? 'default' : 'outline'} onClick={() => setView(key)}>{label}</Button>)}
+      </FilterBar>
+      <KpiRow>
+        <Kpi label="Bids in this report" value={bids.length} note={`of ${data.bids.length} in the register`} icon={Layers} tone="navy" />
+        <Kpi label="Sent to clients" value={bids.filter(b => b.client_submitted_at).length} note="Submissions recorded" icon={Send} tone="teal" />
+        <Kpi label="Bids won" value={bids.filter(b => b.status === 'won').length} note={money(bids.filter(b => b.status === 'won'))} icon={Trophy} tone="green" />
+        <Kpi label="Open tasks" value={tasks.filter(t => !t.done_at).length} note={`${tasks.filter(t => !t.done_at && t.due && t.due < todayIso()).length} overdue`} icon={ListChecks} tone="amber" />
+      </KpiRow>
+      <div className="flex flex-wrap gap-1.5">
+        {VIEWS.map(([key, label, Icon]) => <Pill key={key} active={view === key} onClick={() => setView(key)} className="px-3 py-1.5"><Icon className="h-3.5 w-3.5" />{label}</Pill>)}
       </div>
 
       {view === 'board' && (
@@ -181,7 +183,7 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
       {view === 'workload' && (
         <Panel title="Workload by person">
           <table className="w-full">
-            <thead className="text-left text-xs text-muted-foreground"><tr>{['Person', 'Open tasks', 'Overdue', 'Writing sections', 'Bids'].map(h => <th key={h} className="p-1">{h}</th>)}</tr></thead>
+            <thead className={tableHead}><tr>{['Person', 'Open tasks', 'Overdue', 'Writing sections', 'Bids'].map(h => <th key={h} className="p-1">{h}</th>)}</tr></thead>
             <tbody>
               {load.map(w => (
                 <tr key={w.key} className="border-t align-top">
@@ -204,7 +206,7 @@ export function Reports({ data, open }: { data: BdData; open: (id: string) => vo
       {view === 'charts' && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Panel title="Average days in each step">
-            {durations.some(d => d.bids) ? (
+            {!activity ? <LineSkeleton lines={8} /> : durations.some(d => d.bids) ? (
               <ResponsiveContainer width="100%" height={260}>
                 <BarChart data={durations} layout="vertical">
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} />

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Check, Plus } from 'lucide-react';
+import { Check, ListChecks, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ActionButton, Panel } from './ui';
 import type { BdAccess } from '@/hooks/use-bd-access';
 import { STAGES, ownerLabel, progress, stageIndex, todayIso, type Bid, type TaskRow } from '@/lib/bd/bids';
 import { BD_ROLES, type BdRole } from '@/lib/bd/settings';
@@ -51,9 +51,7 @@ export function Delivery({ bid, data, access, busy, run, open }: {
   ];
 
   return (
-    <Card>
-      <CardHeader className="pb-2"><CardTitle className="text-base">Progress</CardTitle></CardHeader>
-      <CardContent className="space-y-3 text-sm">
+    <Panel title="Progress" icon={ListChecks} body="space-y-3">
         <ol className="flex flex-wrap gap-2">
           {STAGES.map((s, i) => (
             <li key={s} className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs ${i < reached ? 'bg-green-100 text-green-800' : i === reached && reached > 0 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
@@ -95,7 +93,7 @@ export function Delivery({ bid, data, access, busy, run, open }: {
                   {OWNERS.map(o => <option key={o} value={o}>{BD_ROLES[o]}</option>)}
                 </select>
                 <Input type="date" aria-label="Task due date" className="w-40" value={task.due} onChange={e => setTask({ ...task, due: e.target.value })} />
-                <Button type="button" size="sm" disabled={busy} onClick={() => void call('bd_task_save', { p_bid: bid.id, p_task: task.id, p_name: task.name, p_owner: task.owner, p_due: task.due || null }, 'Task saved')}>Save task</Button>
+                <ActionButton size="sm" disabled={busy} onClick={() => call('bd_task_save', { p_bid: bid.id, p_task: task.id, p_name: task.name, p_owner: task.owner, p_due: task.due || null }, 'Task saved')}>Save task</ActionButton>
                 <Button type="button" size="sm" variant="ghost" onClick={() => setTask(null)}>Close</Button>
               </div>
             )}
@@ -103,10 +101,10 @@ export function Delivery({ bid, data, access, busy, run, open }: {
         )}
 
         {bid.status === 'preparation' && access.edit && (
-          <Button type="button" disabled={busy || openWork} onClick={() => void call('bd_send_to_quality', { p_id: bid.id }, 'Sent to quality check',
+          <ActionButton disabled={busy || openWork} onClick={() => call('bd_send_to_quality', { p_id: bid.id }, 'Sent to quality check',
             () => notifyBd(people('bd_lead'), bid, 'BD quality check needed', 'all preparation tasks are done.'))}>
             {openWork ? 'Finish the tasks to send to quality check' : 'Send to quality check'}
-          </Button>
+          </ActionButton>
         )}
 
         {bid.status === 'quality_check' && lead && (
@@ -114,9 +112,9 @@ export function Delivery({ bid, data, access, busy, run, open }: {
             <p className="font-semibold">Quality check: consistency, safeguarding, formatting, annexes</p>
             <Textarea aria-label="Quality check comment" placeholder="Comment (required to send back)" value={comment} onChange={e => setComment(e.target.value)} />
             <div className="flex gap-2">
-              <Button type="button" disabled={busy} onClick={() => void call('bd_quality', { p_id: bid.id, p_pass: true, p_comment: comment || null }, 'Quality check passed',
-                () => notifyBd(people('final_signer'), bid, 'BD bid waiting for your final sign-off', 'the quality check passed.'))}>Pass</Button>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void call('bd_quality', { p_id: bid.id, p_pass: false, p_comment: comment || null }, 'Sent back')}>Send back</Button>
+              <ActionButton disabled={busy} onClick={() => call('bd_quality', { p_id: bid.id, p_pass: true, p_comment: comment || null }, 'Quality check passed',
+                () => notifyBd(people('final_signer'), bid, 'BD bid waiting for your final sign-off', 'the quality check passed.'))}>Pass</ActionButton>
+              <ActionButton variant="outline" disabled={busy} onClick={() => call('bd_quality', { p_id: bid.id, p_pass: false, p_comment: comment || null }, 'Sent back')}>Send back</ActionButton>
             </div>
           </div>
         )}
@@ -127,10 +125,10 @@ export function Delivery({ bid, data, access, busy, run, open }: {
             {openConditions && <p className="text-amber-700">Resolve every Go condition before approving.</p>}
             <Textarea aria-label="Sign-off comment" placeholder="Comment (required to send back)" value={comment} onChange={e => setComment(e.target.value)} />
             <div className="flex gap-2">
-              <Button type="button" disabled={busy || openConditions} onClick={() => void call('bd_signoff', { p_id: bid.id, p_approve: true, p_comment: comment || null }, 'Signed off',
-                () => notifyBd(people('bd_lead'), bid, 'BD bid signed off', 'it is ready to submit.'))}>Approve</Button>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void call('bd_signoff', { p_id: bid.id, p_approve: false, p_comment: comment || null }, 'Sent back',
-                () => notifyBd(people('bd_lead'), bid, 'BD bid sent back at sign-off', comment))}>Send back</Button>
+              <ActionButton disabled={busy || openConditions} onClick={() => call('bd_signoff', { p_id: bid.id, p_approve: true, p_comment: comment || null }, 'Signed off',
+                () => notifyBd(people('bd_lead'), bid, 'BD bid signed off', 'it is ready to submit.'))}>Approve</ActionButton>
+              <ActionButton variant="outline" disabled={busy} onClick={() => call('bd_signoff', { p_id: bid.id, p_approve: false, p_comment: comment || null }, 'Sent back',
+                () => notifyBd(people('bd_lead'), bid, 'BD bid sent back at sign-off', comment))}>Send back</ActionButton>
             </div>
           </div>
         )}
@@ -143,14 +141,14 @@ export function Delivery({ bid, data, access, busy, run, open }: {
           {results.length > 0 && <Button type="button" variant="outline" onClick={() => setAction('result')}>Record result or cancel</Button>}
           {lead && BEFORE_SUBMISSION.includes(bid.status) && <Button type="button" variant="outline" onClick={() => setAction('deadline')}>Change deadline</Button>}
           {access.edit && [...BEFORE_SUBMISSION].includes(bid.status) && (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void call('bd_set_partner_review', { p_id: bid.id, p_on: !bid.partner_review }, 'Saved')}>
+            <ActionButton variant="outline" disabled={busy} onClick={() => call('bd_set_partner_review', { p_id: bid.id, p_on: !bid.partner_review }, 'Saved')}>
               {bid.partner_review ? 'Partner review finished' : 'Flag partner review'}
-            </Button>
+            </ActionButton>
           )}
           {access.edit && !linked && ['shortlisted', 'lost', 'no_go', 'cancelled', 'deadline_missed'].includes(bid.status) && (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void call('bd_copy_bid', { p_id: bid.id }, 'Linked record created', id => open(id))}>
+            <ActionButton variant="outline" disabled={busy} onClick={() => call('bd_copy_bid', { p_id: bid.id }, 'Linked record created', id => open(id))}>
               {bid.status === 'shortlisted' ? 'Open the RFP record' : 'Re-advertised: open linked record'}
-            </Button>
+            </ActionButton>
           )}
         </div>
 
@@ -159,7 +157,7 @@ export function Delivery({ bid, data, access, busy, run, open }: {
             {action === 'submission' && (
               <>
                 <div className="grid gap-2 sm:grid-cols-3">{field('at', 'Date and time (your time)', 'datetime-local')}{field('method', 'Method (portal, email, hand)')}{field('proof', 'Proof (reference number)')}</div>
-                <Button type="button" disabled={busy || !f.at || !f.method || !f.proof} onClick={() => void call('bd_record_submission', { p_id: bid.id, p_at: new Date(f.at).toISOString(), p_method: f.method, p_proof: f.proof }, 'Submission recorded')}>Save submission</Button>
+                <ActionButton disabled={busy || !f.at || !f.method || !f.proof} onClick={() => call('bd_record_submission', { p_id: bid.id, p_at: new Date(f.at).toISOString(), p_method: f.method, p_proof: f.proof }, 'Submission recorded')}>Save submission</ActionButton>
               </>
             )}
             {action === 'result' && (
@@ -170,28 +168,27 @@ export function Delivery({ bid, data, access, busy, run, open }: {
                 </select>
                 {field('reason', f.outcome === 'won' ? 'Reason (optional)' : 'Reason (required)')}
                 {field('lessons', 'Lessons learned')}
-                <Button type="button" disabled={busy || !f.outcome} onClick={() => confirm(`Record "${RESULT_LABELS[f.outcome]}"? This cannot be undone.`)
-                  && void call('bd_record_result', { p_id: bid.id, p_outcome: f.outcome, p_reason: f.reason || null, p_lessons: f.lessons || null }, 'Result recorded')}>Save result</Button>
+                <ActionButton disabled={busy || !f.outcome} onClick={() => confirm(`Record "${RESULT_LABELS[f.outcome]}"? This cannot be undone.`)
+                  && call('bd_record_result', { p_id: bid.id, p_outcome: f.outcome, p_reason: f.reason || null, p_lessons: f.lessons || null }, 'Result recorded')}>Save result</ActionButton>
               </>
             )}
             {action === 'deadline' && (
               <>
                 <p className="text-xs text-muted-foreground">Time zone: UTC{bid.deadline_offset}. Open task dates move by the same number of days.</p>
                 {field('deadline', 'New deadline', 'datetime-local')}{field('reason', 'Reason')}
-                <Button type="button" disabled={busy || !f.deadline || !f.reason} onClick={() => void call('bd_change_deadline', { p_id: bid.id, p_deadline: `${f.deadline}:00${bid.deadline_offset ?? '+00:00'}`, p_offset: bid.deadline_offset, p_reason: f.reason }, 'Deadline changed',
-                  () => notifyBd([...new Set(tasks.flatMap(t => people(t.owner)))], bid, 'BD deadline changed', f.reason))}>Save deadline</Button>
+                <ActionButton disabled={busy || !f.deadline || !f.reason} onClick={() => call('bd_change_deadline', { p_id: bid.id, p_deadline: `${f.deadline}:00${bid.deadline_offset ?? '+00:00'}`, p_offset: bid.deadline_offset, p_reason: f.reason }, 'Deadline changed',
+                  () => notifyBd([...new Set(tasks.flatMap(t => people(t.owner)))], bid, 'BD deadline changed', f.reason))}>Save deadline</ActionButton>
               </>
             )}
             {action === 'clarification' && (
               <>
                 {field('note', 'What is asked')}{field('due', 'Answer due', 'date')}
-                <Button type="button" disabled={busy || !f.note || !f.due} onClick={() => void call('bd_clarification', { p_id: bid.id, p_due: f.due, p_note: f.note }, 'Clarification task added')}>Add task</Button>
+                <ActionButton disabled={busy || !f.note || !f.due} onClick={() => call('bd_clarification', { p_id: bid.id, p_due: f.due, p_note: f.note }, 'Clarification task added')}>Add task</ActionButton>
               </>
             )}
             <Button type="button" size="sm" variant="ghost" onClick={close}>Close</Button>
           </div>
         )}
-      </CardContent>
-    </Card>
+    </Panel>
   );
 }

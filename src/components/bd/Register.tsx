@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Download, Plus } from 'lucide-react';
+import { CalendarClock, ClipboardList, Columns3, FileSpreadsheet, Layers, Plus, Search, Trophy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Card, CardContent } from '@/components/ui/card';
+import { FilterBar, Kpi, KpiRow, TableCard, selectClass, tableHead } from './ui';
 import { STATUS_LABELS, statusLabel, daysLeft, deadlineLocal, goLabel, OPEN, type Bid } from '@/lib/bd/bids';
 import { exportToExcel } from '@/utils/report-export';
 import { ReportExportGate } from '@/components/auth/ReportExportGate';
@@ -26,32 +26,46 @@ export function Register({ data, canEdit, open, create }: {
     && Object.values(registerRow(b)).join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   const columns = Object.keys(registerRow({ tasks: [] } as unknown as Bid)) as (keyof ReturnType<typeof registerRow>)[];
   const shown = columns.filter(c => !hidden.includes(c));
+  const open_ = data.bids.filter(b => OPEN.includes(b.status));
+  const due = open_.filter(b => { const d = daysLeft(b); return d !== null && d >= 0 && d <= 14; }).length;
+  const won = data.bids.filter(b => b.status === 'won').length;
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2">
-        <Input className="max-w-xs" placeholder="Search the register…" value={search} onChange={e => setSearch(e.target.value)} />
-        <select aria-label="Filter by status" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={status} onChange={e => setStatus(e.target.value)}>
+    <div className="space-y-4">
+      <KpiRow>
+        <Kpi label="All opportunities" value={data.bids.length} note={`${rows.length} shown`} icon={ClipboardList} tone="navy" />
+        <Kpi label="Still open" value={open_.length} note="Not yet submitted or closed" icon={Layers} tone="teal" />
+        <Kpi label="Due within 14 days" value={due} note="Open bids" icon={CalendarClock} tone="amber" />
+        <Kpi label="Won bids" value={won} note="All time" icon={Trophy} tone="green" />
+      </KpiRow>
+      <FilterBar onClear={!!(search || status) && (() => { setSearch(''); setStatus(''); })}
+        actions={<>
+          <details className="relative">
+            <summary className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-md border px-3 text-xs font-medium hover:bg-muted"><Columns3 className="h-3.5 w-3.5" />Columns</summary>
+            <div className="absolute right-0 z-20 mt-1 w-56 rounded-md border bg-popover p-2 text-sm shadow-md">
+              {columns.filter(c => c !== 'Opportunity').map(c => (
+                <label key={c} className="flex items-center gap-2 py-0.5">
+                  <input type="checkbox" checked={!hidden.includes(c)} onChange={e => setHidden(e.target.checked ? hidden.filter(x => x !== c) : [...hidden, c])} />{c}
+                </label>
+              ))}
+            </div>
+          </details>
+          <ReportExportGate resource="crm">
+            <Button type="button" size="sm" variant="outline" className="h-8 text-xs" disabled={!rows.length} onClick={() => exportToExcel(rows.map(registerRow), 'BD Pipeline', 'BD_pipeline.xlsx')}><FileSpreadsheet className="mr-1 h-3.5 w-3.5" />Excel</Button>
+          </ReportExportGate>
+          {canEdit && <Button type="button" size="sm" className="h-8 text-xs" onClick={create}><Plus className="mr-1 h-3.5 w-3.5" />New opportunity</Button>}
+        </>}>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" />
+          <Input className="h-8 min-h-0 w-60 rounded-md py-1 pl-7 pr-2 text-xs md:text-xs" placeholder="Search the register…" value={search} onChange={e => setSearch(e.target.value)} />
+        </div>
+        <select aria-label="Filter by status" className={selectClass} value={status} onChange={e => setStatus(e.target.value)}>
           <option value="">Any status</option>
           {Object.entries(STATUS_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
-        <ReportExportGate resource="crm">
-          <Button type="button" variant="outline" disabled={!rows.length} onClick={() => exportToExcel(rows.map(registerRow), 'BD Pipeline', 'BD_pipeline.xlsx')}><Download className="h-4 w-4 mr-1" /> Excel</Button>
-        </ReportExportGate>
-        <details className="relative">
-          <summary className="flex h-9 cursor-pointer list-none items-center rounded-md border px-3 text-sm">Columns</summary>
-          <div className="absolute z-20 mt-1 w-56 rounded-md border bg-popover p-2 text-sm shadow-md">
-            {columns.filter(c => c !== 'Opportunity').map(c => (
-              <label key={c} className="flex items-center gap-2 py-0.5">
-                <input type="checkbox" checked={!hidden.includes(c)} onChange={e => setHidden(e.target.checked ? hidden.filter(x => x !== c) : [...hidden, c])} />{c}
-              </label>
-            ))}
-          </div>
-        </details>
-        {canEdit && <Button type="button" onClick={create}><Plus className="h-4 w-4 mr-1" /> New opportunity</Button>}
-      </div>
-      <Card><CardContent className="p-0 overflow-x-auto">
+      </FilterBar>
+      <TableCard>
         <table className="w-full min-w-[1400px] text-xs">
-          <thead className="bg-muted text-left"><tr>{shown.map(c => <th key={c} className="p-2">{c}</th>)}</tr></thead>
+          <thead className={tableHead}><tr>{shown.map(c => <th key={c} className="p-2">{c}</th>)}</tr></thead>
           <tbody>
             {rows.map(b => {
               const values = registerRow(b);
@@ -70,7 +84,7 @@ export function Register({ data, canEdit, open, create }: {
             {!rows.length && <tr><td colSpan={shown.length} className="p-6 text-muted-foreground">No opportunities found.</td></tr>}
           </tbody>
         </table>
-      </CardContent></Card>
+      </TableCard>
     </div>
   );
 }

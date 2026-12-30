@@ -1,5 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
-import { Briefcase, ClipboardList, Download, FileSpreadsheet, LayoutDashboard, ListChecks, Loader2, Plus, RefreshCw, Settings, Users, BarChart3 } from 'lucide-react';
+import { Briefcase, ClipboardList, Download, FileSpreadsheet, LayoutDashboard, ListChecks, Plus, RefreshCw, Settings, Users, BarChart3 } from 'lucide-react';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,7 @@ import { useBdData } from '@/components/bd/data';
 import { Experts } from '@/components/bd/Experts';
 import { Reports } from '@/components/bd/Reports';
 import { ReminderSettings } from '@/components/bd/ReminderSettings';
+import { LoadingBar, ScreenSkeleton } from '@/components/bd/ui';
 import BdPipelineSettings from './BdPipelineSettings';
 
 const Message = ({ text }: { text: string }) => <p className="p-6 text-sm">{text}</p>;
@@ -34,7 +35,7 @@ function exportPdf(bids: Bid[]) {
 
 function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
   const [params, setParams] = useSearchParams();
-  const { data, problem, reload } = useBdData();
+  const { data, problem, reload, loading } = useBdData();
   const tab = params.get('tab') ?? 'overview';
   const bidId = params.get('bid');
   const editing = params.get('edit') === '1';
@@ -56,9 +57,9 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
   const bid = data?.bids.find(b => b.id === bidId);
 
   let body: React.ReactNode;
-  if (tab === 'settings') body = <><BdPipelineSettings />{access.admin && <div className="max-w-4xl"><ReminderSettings /></div>}</>;
+  if (tab === 'settings') body = <><BdPipelineSettings />{access.admin && <ReminderSettings />}</>;
   else if (problem) body = <div className="space-y-2"><p className="text-sm text-destructive">{problem}</p><Button type="button" variant="outline" onClick={() => void reload()}>Reload</Button></div>;
-  else if (!data) body = <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
+  else if (!data) body = <ScreenSkeleton shape={bidId ? 'form' : tab === 'register' || tab === 'experts' ? 'table' : tab === 'selected' ? 'cards' : 'dashboard'} />;
   else if (tab === 'experts' && tabs.some(t => t.key === 'experts') && !bidId) body = (
     <Experts data={data} canEdit={access.edit || access.admin} selected={params.get('expert')} reload={reload}
       select={id => go(id ? { expert: id } : {})} openBid={open} />
@@ -86,8 +87,8 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
               <Plus className="h-3.5 w-3.5" />New opportunity
             </Button>
           )}
-          <Button type="button" size="sm" onClick={() => void reload()} className="h-8 gap-1.5 border border-white/20 bg-white/15 text-xs text-white hover:bg-white/25">
-            <RefreshCw className="h-3.5 w-3.5" />Refresh
+          <Button type="button" size="sm" disabled={loading} onClick={() => void reload()} className="h-8 gap-1.5 border border-white/20 bg-white/15 text-xs text-white hover:bg-white/25">
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />Refresh
           </Button>
           <ReportExportGate resource="crm">
             <Button type="button" size="sm" variant="secondary" disabled={!bids.length} onClick={() => exportToExcel(bids.map(registerRow), 'BD Pipeline', 'BD_pipeline.xlsx')} className="h-8 gap-1.5 bg-white text-xs text-slate-900 hover:bg-slate-100">
@@ -99,15 +100,16 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
           </ReportExportGate>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1 rounded-xl border bg-card p-2 shadow-sm">
+      <div className="flex gap-1 overflow-x-auto rounded-xl border bg-card p-2 shadow-sm">
         {tabs.map(({ key, label, icon: Icon }) => (
           <button key={key} type="button" onClick={() => setParams({ tab: key })}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${tab === key ? 'bg-[#0F2041] text-white' : 'text-muted-foreground hover:bg-muted'}`}>
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${tab === key ? 'bg-[#0F2041] text-white' : 'text-muted-foreground hover:bg-muted'}`}>
             <Icon className="h-4 w-4" />{label}
           </button>
         ))}
       </div>
       {access.admin && !access.edit && tab === 'register' && <p className="text-xs text-muted-foreground">To add opportunities, add yourself as BD lead or BD member in Settings.</p>}
+      <LoadingBar active={loading && !!data} />
       {body}
     </div>
   );
@@ -116,7 +118,7 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
 export default function BdPipeline() {
   const { currentUser } = useAppContext();
   const { data: access, isLoading, error } = useBdAccess(currentUser?.id);
-  if (isLoading) return <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
+  if (isLoading) return <div className="p-4 md:p-6"><ScreenSkeleton /></div>;
   if (error || !access) return <Message text="The BD Pipeline database is not ready. Run the BD Pipeline SQL files in Supabase (settings, bids, then delivery), then reload." />;
   if (!access.view) return <Message text="You are not on the BD team or an approver. Ask an administrator to add you in the BD Pipeline settings." />;
   return <Pipeline access={access} userId={currentUser?.id} />;

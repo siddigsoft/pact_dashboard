@@ -24,7 +24,8 @@ export interface BdData {
 export function useBdData() {
   const [data, setData] = useState<BdData | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const reload = useCallback(async () => {
+  const [loading, setLoading] = useState(false);
+  const fetchAll = useCallback(async () => {
     const results = await Promise.all([
       db.from('bd_bids').select('*').order('bd_no', { ascending: false }),
       db.from('bd_decisions').select('*').order('decided_at'),
@@ -58,8 +59,12 @@ export function useBdData() {
       people: Object.fromEntries((profiles.data ?? []).map((p: any) => [p.id, p.full_name || p.email])),
     });
   }, []);
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try { await fetchAll(); } finally { setLoading(false); }
+  }, [fetchAll]);
   useEffect(() => { void reload(); }, [reload]);
-  return { data, problem, reload };
+  return { data, problem, reload, loading };
 }
 
 export function notifyBd(recipientIds: string[], bid: Pick<Bid, 'id' | 'title'>, title: string, message: string) {

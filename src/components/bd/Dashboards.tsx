@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { AlertTriangle, Calendar, CheckCircle2, Clock, Gavel, Layers, Plus, Target, Trophy, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Calendar, CheckCircle2, CircleAlert, Clock, Gavel, Layers, ListChecks, Plus, Target, Trophy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent } from '@/components/ui/card';
+import { Empty, FilterBar, Kpi, KpiRow, Panel, Pill, selectClass } from './ui';
 import {
   IN_PROGRESS, OPEN, SELECTED, bidHealth, daysLeft, deadlineLocal, goLabel, money, nextTask, ownerLabel, progress,
   STAGES, stageIndex, statusLabel, todayIso, type Bid,
@@ -12,14 +13,6 @@ import type { BdData } from './data';
 const NAVY = '#1D3461';
 const COLORS = { Green: '#10b981', Amber: '#f59e0b', Red: '#ef4444' };
 const HEALTH: Record<string, string> = { Red: 'bg-red-100 text-red-700', Amber: 'bg-amber-100 text-amber-800', Green: 'bg-green-100 text-green-700' };
-const TONES = {
-  navy: ['border-slate-200 bg-white', 'text-[#0F2041]', 'bg-[#1D3461]'],
-  teal: ['border-teal-200 bg-teal-50/60', 'text-teal-800', 'bg-teal-600'],
-  green: ['border-emerald-200 bg-emerald-50/60', 'text-emerald-800', 'bg-emerald-600'],
-  red: ['border-rose-200 bg-rose-50/60', 'text-rose-800', 'bg-rose-600'],
-  amber: ['border-amber-200 bg-amber-50/60', 'text-amber-800', 'bg-amber-500'],
-} as const;
-const select = 'h-8 rounded-md border border-input bg-background px-2 text-xs';
 const PERIODS = [['all', 'All time'], ['30', '30 days'], ['90', '90 days'], ['year', 'This year']] as const;
 
 const tasksOf = (data: BdData, id: string) => data.tasks.filter(t => t.bid_id === id);
@@ -29,33 +22,6 @@ const leftText = (b: Bid) => {
   return d === null ? 'No deadline' : d < 0 ? `${-d} days past` : `${d} days left`;
 };
 const percent = (part: number, whole: number) => (whole ? Math.round((part / whole) * 100) : null);
-
-function Kpi({ label, value, note, icon: Icon, tone, bar, onClick }: {
-  label: string; value: string | number; note: string; icon: LucideIcon; tone: keyof typeof TONES; bar?: number | null; onClick: () => void;
-}) {
-  const [box, text, fill] = TONES[tone];
-  return (
-    <button type="button" onClick={onClick} className={`rounded-xl border p-4 text-left shadow-sm transition hover:shadow-md ${box}`}>
-      <div className="flex items-start justify-between gap-2">
-        <p className={`text-xs font-medium ${text}`}>{label}</p>
-        <Icon className={`h-4 w-4 ${text}`} />
-      </div>
-      <p className={`mt-1 text-2xl font-bold ${text}`}>{value}</p>
-      {bar !== undefined && <div className="mt-1 h-1.5 rounded bg-slate-200/70"><div className={`h-1.5 rounded ${fill}`} style={{ width: `${bar ?? 0}%` }} /></div>}
-      <p className="mt-1 text-[11px] text-muted-foreground">{note}</p>
-    </button>
-  );
-}
-
-function Panel({ title, icon: Icon, children, className = '' }: { title: string; icon?: LucideIcon; children: React.ReactNode; className?: string }) {
-  return (
-    <Card className={`rounded-xl shadow-sm ${className}`}>
-      <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm text-[#0F2041] dark:text-foreground">{Icon && <Icon className="h-4 w-4" />}{title}</CardTitle></CardHeader>
-      <CardContent className="space-y-1 text-sm">{children}</CardContent>
-    </Card>
-  );
-}
-const Empty = ({ text = 'Nothing here.' }: { text?: string }) => <p className="py-3 text-center text-xs text-muted-foreground">{text}</p>;
 
 function BidLine({ bid, note, open, badge }: { bid: Bid; note: string; open: (id: string) => void; badge?: string }) {
   return (
@@ -141,20 +107,17 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 shadow-sm">
-        <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground"><Calendar className="h-3.5 w-3.5" />Period:</span>
-        {PERIODS.map(([key, label]) => (
-          <button key={key} type="button" onClick={() => setPeriod(key)}
-            className={`rounded-md px-2.5 py-1 text-xs font-semibold ${period === key ? 'bg-teal-700 text-white' : 'bg-muted text-muted-foreground'}`}>{label}</button>
-        ))}
+      <FilterBar label="Period:" icon={Calendar}
+        onClear={(period !== 'all' || Object.values(filter).some(Boolean)) && (() => { setPeriod('all'); setFilter({ category: '', priority: '', country: '', client_name: '' }); })}>
+        {PERIODS.map(([key, label]) => <Pill key={key} active={period === key} onClick={() => setPeriod(key)}>{label}</Pill>)}
         <span className="mx-1 h-5 w-px bg-border" />
         {(['category', 'client_name', 'priority', 'country'] as const).map(k => (
-          <select key={k} aria-label={`Filter by ${k === 'client_name' ? 'client' : k}`} className={select} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}>
+          <select key={k} aria-label={`Filter by ${k === 'client_name' ? 'client' : k}`} className={selectClass} value={filter[k]} onChange={e => setFilter({ ...filter, [k]: e.target.value })}>
             <option value="">Any {k === 'client_name' ? 'client' : k}</option>
             {unique(k).map(v => <option key={v}>{v}</option>)}
           </select>
         ))}
-      </div>
+      </FilterBar>
 
       {data.bids.length === 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50 p-4 text-teal-950">
@@ -256,14 +219,17 @@ export function SelectedProjects({ data, open }: { data: BdData; open: (id: stri
   const rows = all.filter(b => !health || healthOf(data, b) === health);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {['', 'Red', 'Amber', 'Green'].map(h => (
-          <Button key={h} type="button" size="sm" variant={health === h ? 'default' : 'outline'} onClick={() => setHealth(h)}>
-            {h || 'All'} ({h ? all.filter(b => healthOf(data, b) === h).length : all.length})
-          </Button>
-        ))}
-      </div>
-      {!rows.length && <Card><CardContent className="p-10 text-center text-sm text-muted-foreground">No selected projects yet. Bids appear here after a Go.</CardContent></Card>}
+      <KpiRow>
+        {(['', 'Red', 'Amber', 'Green'] as const).map(h => {
+          const n = h ? all.filter(b => healthOf(data, b) === h).length : all.length;
+          const [label, tone, icon, note] = ({
+            '': ['All selected', 'navy', ListChecks, 'Bids in progress'], Red: ['Red', 'red', AlertTriangle, 'Need action now'],
+            Amber: ['Amber', 'amber', CircleAlert, 'Watch closely'], Green: ['Green', 'green', CheckCircle2, 'On track'],
+          } as const)[h];
+          return <Kpi key={label} label={label} value={n} note={note} icon={icon} tone={tone} bar={h ? percent(n, all.length) : undefined} active={health === h} onClick={() => setHealth(h)} />;
+        })}
+      </KpiRow>
+      {!rows.length && <Card className="rounded-xl shadow-sm"><CardContent className="p-10 text-center text-sm text-muted-foreground">No selected projects yet. Bids appear here after a Go.</CardContent></Card>}
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {rows.map(b => {
           const tasks = tasksOf(data, b.id);

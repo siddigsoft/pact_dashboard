@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Loader2, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Save, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,6 +9,8 @@ import { approvalsNeeded, deadlineLocal, ownerLabel, scoreBid, suggestTasks, tod
 import { Attachments } from './Attachments';
 import { KeyExperts } from './KeyExperts';
 import { db, type BdData } from './data';
+import { ActionButton, Pill } from './ui';
+import { Progress } from '@/components/ui/progress';
 
 const STEPS = ['1. Opportunity', '2. About the project', '3. Team and delivery', '4. Selection and plan'];
 const select = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
@@ -124,10 +126,13 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
     <div className="space-y-4">
       <Button type="button" variant="ghost" size="sm" onClick={() => onDone(id)}><ArrowLeft className="h-4 w-4 mr-1" /> Back</Button>
       <h2 className="text-lg font-bold">{bid ? `Edit BD ${bid.bd_no}` : 'New opportunity'}</h2>
-      <div className="flex flex-wrap gap-2">
-        {STEPS.map((s, i) => <Button key={s} type="button" size="sm" variant={i === step ? 'default' : 'outline'} onClick={() => setStep(i)}>{s}</Button>)}
+      <div className="space-y-2 rounded-xl border bg-card p-3 shadow-sm">
+        <div className="flex flex-wrap gap-1.5">
+          {STEPS.map((s, i) => <Pill key={s} active={i === step} onClick={() => setStep(i)} className="px-3 py-1.5">{s}</Pill>)}
+        </div>
+        <Progress value={step + 1} max={STEPS.length} indicatorClassName="bg-teal-600" aria-label="Form progress" />
       </div>
-      <Card><CardContent className="p-4 space-y-4">
+      <Card className="rounded-xl shadow-sm"><CardContent className="p-4 space-y-4">
         {step === 0 && (
           <>
             <div className="grid gap-3 md:grid-cols-2">
@@ -254,10 +259,10 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
         )}
       </CardContent></Card>
       <div className="flex flex-wrap gap-2">
-        {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}>Previous</Button>}
-        {step < 3 && <Button type="button" variant="outline" onClick={() => setStep(step + 1)}>Next step</Button>}
-        <Button type="button" variant="outline" disabled={saving} onClick={() => void save(false)}>Save draft</Button>
-        <Button type="button" disabled={saving} onClick={() => void save(true)}>{saving && <Loader2 className="h-4 w-4 mr-1 animate-spin" />}Save and review</Button>
+        {step > 0 && <Button type="button" variant="outline" onClick={() => setStep(step - 1)}><ChevronLeft className="mr-1 h-4 w-4" />Previous</Button>}
+        {step < 3 && <Button type="button" variant="outline" onClick={() => setStep(step + 1)}>Next step<ChevronRight className="ml-1 h-4 w-4" /></Button>}
+        <ActionButton variant="outline" className="ml-auto" disabled={saving} onClick={() => save(false)}><Save className="mr-1 h-4 w-4" />Save draft</ActionButton>
+        <ActionButton disabled={saving} onClick={() => save(true)}>Save and review</ActionButton>
       </div>
     </div>
   );

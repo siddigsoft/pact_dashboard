@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BellRing } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ActionButton, LineSkeleton, Panel } from './ui';
 import { useToast } from '@/hooks/use-toast';
 import { db } from './data';
 
@@ -11,7 +10,7 @@ interface Status { enabled: boolean; scheduled: boolean; last_run_at: string | n
 export function ReminderSettings() {
   const { toast } = useToast();
   const [status, setStatus] = useState<Status | null>(null);
-  const [ready, setReady] = useState(true);
+  const [ready, setReady] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const load = useCallback(async () => {
     const { data, error } = await db.rpc('bd_reminder_status');
@@ -33,11 +32,9 @@ export function ReminderSettings() {
     { p_enabled: enabled, p_url: db.supabaseUrl ?? null, p_key: db.supabaseKey ?? null }, enabled ? 'Reminders are on' : 'Reminders are off');
 
   return (
-    <Card>
-      <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-base"><BellRing className="h-4 w-4" />Reminders and daily summaries</CardTitle></CardHeader>
-      <CardContent className="space-y-2 text-sm">
+    <Panel title="Reminders and daily summaries" icon={BellRing} body="space-y-2">
         <p className="text-muted-foreground">Approvers are reminded half way through their response time, then the backup is told. Each person gets one task summary a day from 07:00 Sudan time, and the BD lead also sees overdue tasks and missed deadlines.</p>
-        {!ready || !status ? (
+        {ready === null ? <LineSkeleton /> : !ready || !status ? (
           <p className="text-destructive">Run supabase/migrations/20270102_bd_reminders.sql in Supabase to use reminders.</p>
         ) : (
           <>
@@ -45,12 +42,11 @@ export function ReminderSettings() {
             {!status.scheduled && <p className="text-destructive">The hourly timer is not set up, so nothing will be sent automatically.</p>}
             {status.last_error && <p className="text-destructive">The last delivery failed ({status.last_error}).</p>}
             <div className="flex flex-wrap gap-2">
-              <Button type="button" disabled={busy} variant={status.enabled ? 'outline' : 'default'} onClick={() => void toggle(!status.enabled)}>{status.enabled ? 'Turn reminders off' : 'Turn reminders on'}</Button>
-              {status.enabled && <Button type="button" variant="outline" disabled={busy} onClick={() => void call('bd_test_reminder', undefined, 'Test sent. Check your notifications and email.')}>Send me a test</Button>}
+              <ActionButton disabled={busy} variant={status.enabled ? 'outline' : 'default'} onClick={() => toggle(!status.enabled)}>{status.enabled ? 'Turn reminders off' : 'Turn reminders on'}</ActionButton>
+              {status.enabled && <ActionButton variant="outline" disabled={busy} onClick={() => call('bd_test_reminder', undefined, 'Test sent. Check your notifications and email.')}>Send me a test</ActionButton>}
             </div>
           </>
         )}
-      </CardContent>
-    </Card>
+    </Panel>
   );
 }

@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Loader2, Plus, Save, Trash2, X } from 'lucide-react';
+import { Activity, CalendarDays, Gavel, History, List, ListChecks, Plus, Save, Target, Trash2, UserCheck, Users, X, type LucideIcon } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ActionButton, Panel, ScreenSkeleton } from '@/components/bd/ui';
 import { useToast } from '@/hooks/use-toast';
 import { useAuthorization } from '@/hooks/use-authorization';
 import {
@@ -23,15 +23,12 @@ const OWNER_ROLES: BdRole[] = ['owner_technical', 'owner_operations', 'owner_hr'
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
 
-function Section({ title, help, children }: { title: string; help?: string; children: React.ReactNode }) {
+function Section({ title, help, icon, children }: { title: string; help?: string; icon: LucideIcon; children: React.ReactNode }) {
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="text-base">{title}</CardTitle>
-        {help && <p className="text-xs text-muted-foreground">{help}</p>}
-      </CardHeader>
-      <CardContent className="space-y-3">{children}</CardContent>
-    </Card>
+    <Panel title={title} icon={icon} body="space-y-3">
+      {help && <p className="text-xs text-muted-foreground">{help}</p>}
+      {children}
+    </Panel>
   );
 }
 
@@ -89,7 +86,7 @@ export default function BdPipelineSettings() {
       <Button type="button" variant="outline" onClick={() => void load()}>Reload</Button>
     </div>
   );
-  if (!config) return <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
+  if (!config) return <ScreenSkeleton shape="form" />;
 
   const nameOf = (id: string | null) => people.find(p => p.id === id)?.name ?? 'Unknown user';
   const change = (patch: Partial<BdConfig>) => { setConfig({ ...config, ...patch }); setDirty(true); };
@@ -164,17 +161,17 @@ export default function BdPipelineSettings() {
   const { approvals: a, scoring, calendar, schedule, health, lists } = config;
 
   return (
-    <div className="space-y-4 max-w-5xl">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="space-y-4">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3 shadow-sm">
         <div>
-          <h2 className="text-lg font-bold">BD Pipeline settings</h2>
-          <p className="text-sm text-muted-foreground">
+          <h2 className="text-sm font-bold text-[#0F2041] dark:text-foreground">BD Pipeline settings</h2>
+          <p className="text-xs text-muted-foreground">
             {updatedAt ? 'Changes apply to new decisions and tasks.' : 'Nothing saved yet. The approved defaults are filled in.'}
           </p>
         </div>
-        <Button type="button" onClick={() => void save()} disabled={saving || errors.length > 0 || (!dirty && !!updatedAt)}>
-          {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />} Save settings
-        </Button>
+        <ActionButton size="sm" loading={saving} onClick={save} disabled={errors.length > 0 || (!dirty && !!updatedAt)}>
+          <Save className="h-4 w-4 mr-1" /> Save settings
+        </ActionButton>
       </div>
 
       {errors.map(e => <p key={e} className="text-sm text-destructive">{e}</p>)}
@@ -184,14 +181,14 @@ export default function BdPipelineSettings() {
         </ul>
       )}
 
-      <Section title="Approvers" help="One approval for Green, familiar bids. Two for large, new, Amber or Red bids. Nobody approves their own bid.">
+      <Section title="Approvers" icon={UserCheck} help="One approval for Green, familiar bids. Two for large, new, Amber or Red bids. Nobody approves their own bid.">
         <div className="grid gap-3 sm:grid-cols-2">
           {APPROVER_ROLES.flatMap(r => [onePerson(r), onePerson(`${r}_backup` as BdRole)])}
           {onePerson('final_signer')}
         </div>
       </Section>
 
-      <Section title="BD team and task owners">
+      <Section title="BD team and task owners" icon={Users}>
         <div className="grid gap-3 sm:grid-cols-2">
           {onePerson('bd_lead')}
           {manyPeople('bd_member')}
@@ -199,7 +196,7 @@ export default function BdPipelineSettings() {
         </div>
       </Section>
 
-      <Section title="Approval rules" help="Leave the budget empty if budget should not require a second approval.">
+      <Section title="Approval rules" icon={Gavel} help="Leave the budget empty if budget should not require a second approval.">
         <div className="grid gap-3 sm:grid-cols-3">
           <Num label="Response time (hours)" value={a.response_hours} onChange={n => change({ approvals: { ...a, response_hours: n } })} />
           <Num label="Response, short deadline (hours)" value={a.short_response_hours} onChange={n => change({ approvals: { ...a, short_response_hours: n } })} />
@@ -216,7 +213,7 @@ export default function BdPipelineSettings() {
         </div>
       </Section>
 
-      <Section title="Default selection checks and score" help="The starting template. Weights must add up to 100.">
+      <Section title="Default selection checks and score" icon={Target} help="The starting template. Weights must add up to 100.">
         {scoring.criteria.map((c, i) => {
           const set = (patch: Partial<typeof c>) =>
             change({ scoring: { ...scoring, criteria: scoring.criteria.map((x, j) => (j === i ? { ...x, ...patch } : x)) } });
@@ -241,7 +238,7 @@ export default function BdPipelineSettings() {
         </div>
       </Section>
 
-      <Section title="Calendar">
+      <Section title="Calendar" icon={CalendarDays}>
         <div className="flex flex-wrap gap-3 text-sm">
           <span className="text-xs font-medium">Weekend days:</span>
           {DAYS.map((day, i) => (
@@ -273,7 +270,7 @@ export default function BdPipelineSettings() {
         </div>
       </Section>
 
-      <Section title="Default task schedule" help="Days before the donor deadline.">
+      <Section title="Default task schedule" icon={ListChecks} help="Days before the donor deadline.">
         {schedule.map((t, i) => {
           const set = (patch: Partial<typeof t>) => change({ schedule: schedule.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
           return (
@@ -294,7 +291,7 @@ export default function BdPipelineSettings() {
         </Button>
       </Section>
 
-      <Section title="Dashboard health">
+      <Section title="Dashboard health" icon={Activity}>
         <div className="grid gap-3 sm:grid-cols-3">
           <Num label="Red: days left at most" value={health.red_days} onChange={n => change({ health: { ...health, red_days: n } })} />
           <Num label="Amber: days left at most" value={health.amber_days} onChange={n => change({ health: { ...health, amber_days: n } })} />
@@ -302,7 +299,7 @@ export default function BdPipelineSettings() {
         </div>
       </Section>
 
-      <Section title="Lists" help="One item per line.">
+      <Section title="Lists" icon={List} help="One item per line.">
         <div className="grid gap-3 sm:grid-cols-3">
           {([['categories', 'Categories'], ['priorities', 'Priorities'], ['referrals', 'Referral sources']] as const).map(([key, label]) => (
             <label key={key} className="block text-xs font-medium space-y-1">
@@ -315,7 +312,7 @@ export default function BdPipelineSettings() {
         </div>
       </Section>
 
-      <Section title="Recent changes">
+      <Section title="Recent changes" icon={History}>
         {log.length === 0 ? <p className="text-xs text-muted-foreground">No changes saved yet.</p> : (
           <ul className="text-xs space-y-1">
             {log.map(row => <li key={row.id}>{new Date(row.changed_at).toLocaleString()} · {nameOf(row.changed_by)}</li>)}

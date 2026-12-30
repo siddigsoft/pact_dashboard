@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ActionButton, Panel } from './ui';
 import { useToast } from '@/hooks/use-toast';
 import type { Bid } from '@/lib/bd/bids';
 import { db } from './data';
@@ -57,14 +58,12 @@ export function CrmPanel({ bid, canEdit, reload }: { bid: Bid; canEdit: boolean;
   };
 
   return (
-    <Card>
-      <CardHeader className="pb-2"><CardTitle className="text-base">CRM</CardTitle></CardHeader>
-      <CardContent className="space-y-2 text-sm">
+    <Panel title="CRM" icon={Link2} body="space-y-2">
         {info.linked ? (
           <>
             <p>Linked to <b>{info.linked.title}</b>{info.linked.partner_name ? ` · ${info.linked.partner_name}` : ''} · CRM stage: {CRM_STAGE_LABELS[info.linked.stage] ?? info.linked.stage}</p>
             <p className="text-xs text-muted-foreground">The stage follows this bid and cannot be changed in CRM.</p>
-            {editable && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void link(null)}>Unlink</Button>}
+            {editable && <ActionButton size="sm" variant="outline" disabled={busy} onClick={() => link(null)}>Unlink</ActionButton>}
             {bid.status === 'won' && (projectId
               ? <Button type="button" size="sm" onClick={() => navigate(`/projects/${projectId}`)}>View project</Button>
               : canEdit && <Button type="button" size="sm" onClick={createProject}>Create project</Button>)}
@@ -75,17 +74,16 @@ export function CrmPanel({ bid, canEdit, reload }: { bid: Bid; canEdit: boolean;
             {info.matches.map(m => (
               <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-1">
                 <span>{m.title}<span className="block text-xs text-muted-foreground">{m.partner_name ?? 'No donor'} · {CRM_STAGE_LABELS[m.stage] ?? m.stage}</span></span>
-                {editable && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void link(m.id)}>Link</Button>}
+                {editable && <ActionButton size="sm" variant="outline" disabled={busy} onClick={() => link(m.id)}>Link</ActionButton>}
               </div>
             ))}
-            {editable && <Button type="button" size="sm" disabled={busy} onClick={() => void link(null, true)}>None of these, it is new</Button>}
+            {editable && <ActionButton size="sm" disabled={busy} onClick={() => link(null, true)}>None of these, it is new</ActionButton>}
           </>
         ) : (
           <p className="text-muted-foreground">
             {info.confirmed_new ? 'Confirmed as a new opportunity. ' : ''}Not linked yet. A CRM opportunity is created when the bid gets a Go.
           </p>
         )}
-      </CardContent>
-    </Card>
+    </Panel>
   );
 }
