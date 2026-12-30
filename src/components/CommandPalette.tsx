@@ -9,6 +9,8 @@ import {
   CommandList,
   CommandSeparator,
 } from '@/components/ui/command';
+import { PAGE_DEFS } from '@/lib/access-registry';
+import { PAGE_ACCESS_REDIRECTS } from '@/lib/pageAccessRedirects';
 import {
   LayoutDashboard, CreditCard, Receipt, FolderKanban, Database,
   Building2, ClipboardList, Activity, MapPin, CheckCircle, Archive,
@@ -189,6 +191,10 @@ const ALL_PAGES: PageEntry[] = [
   { title: 'Contacts', url: '/crm?tab=contacts', icon: Users, group: 'CRM', keywords: ['contact', 'person'] },
   { title: 'Engagements', url: '/crm?tab=engagements', icon: MessageSquare, group: 'CRM', keywords: ['engagement', 'meeting', 'activity'] },
   { title: 'Pipeline', url: '/crm?tab=pipeline', icon: TrendingUp, group: 'CRM', keywords: ['pipeline', 'opportunity', 'deal'] },
+  { title: 'BD Pipeline', url: '/bd-pipeline', icon: Handshake, group: 'CRM', keywords: ['bd', 'bid', 'tender', 'proposal', 'eoi', 'rfp'] },
+  { title: 'BD Register', url: '/bd-pipeline?tab=register', icon: ClipboardList, group: 'CRM', keywords: ['bd', 'bid', 'tender', 'register'] },
+  { title: 'BD Selected Projects', url: '/bd-pipeline?tab=selected', icon: ListChecks, group: 'CRM', keywords: ['bd', 'progress', 'go'] },
+  { title: 'ODK Dashboard', url: '/odk-dashboard', icon: Map, group: 'Data & Reports', keywords: ['odk', 'field team', 'submissions', 'coverage'] },
 
   // ── Administration ─────────────────────────────────────────────────────────
   { title: 'User Management', url: '/users', icon: Users, group: 'Administration', keywords: ['user', 'team', 'people'] },
@@ -223,6 +229,18 @@ const ALL_PAGES: PageEntry[] = [
   { title: 'Mobile Document Sync', url: '/mobile-document-sync', icon: RefreshCw, group: 'Super Admin', keywords: ['sync'] },
 ];
 
+// Any registered page not listed above still appears, so new pages are never missed
+const listed = new Set(ALL_PAGES.map(p => p.url));
+export const SEARCH_PAGES: PageEntry[] = [
+  ...ALL_PAGES,
+  ...PAGE_DEFS.filter(p => {
+    const target = PAGE_ACCESS_REDIRECTS.find(r => r.fromPath === p.path)?.toPath ?? p.path;
+    if (listed.has(p.path) || listed.has(target)) return false;
+    listed.add(p.path);
+    return true;
+  }).map(p => ({ title: p.label, url: p.path, icon: p.icon, group: p.group })),
+];
+
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
@@ -245,7 +263,7 @@ export function CommandPalette() {
 
   const grouped = useMemo(() => {
     const map: Record<string, PageEntry[]> = {};
-    ALL_PAGES.forEach((page) => {
+    SEARCH_PAGES.forEach((page) => {
       if (!map[page.group]) map[page.group] = [];
       map[page.group].push(page);
     });
