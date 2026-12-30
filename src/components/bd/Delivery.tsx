@@ -93,7 +93,8 @@ export function Delivery({ bid, data, access, busy, run, open }: {
                   {OWNERS.map(o => <option key={o} value={o}>{BD_ROLES[o]}</option>)}
                 </select>
                 <Input type="date" aria-label="Task due date" className="w-40" value={task.due} onChange={e => setTask({ ...task, due: e.target.value })} />
-                <ActionButton size="sm" disabled={busy} onClick={() => call('bd_task_save', { p_bid: bid.id, p_task: task.id, p_name: task.name, p_owner: task.owner, p_due: task.due || null }, 'Task saved')}>Save task</ActionButton>
+                <ActionButton size="sm" disabled={busy} onClick={() => call('bd_task_save', { p_bid: bid.id, p_task: task.id, p_name: task.name, p_owner: task.owner, p_due: task.due || null }, 'Task saved',
+                  () => notifyBd(people(task.owner), bid, task.id ? 'BD task changed' : 'BD task assigned to you', `${task.name}${task.due ? `, due ${task.due}` : ''}`))}>Save task</ActionButton>
                 <Button type="button" size="sm" variant="ghost" onClick={() => setTask(null)}>Close</Button>
               </div>
             )}
@@ -134,6 +135,18 @@ export function Delivery({ bid, data, access, busy, run, open }: {
         )}
         {bid.status === 'final_signoff' && !bid.signed_off_at && !has('final_signer') && <p>Waiting for final sign-off: {names('final_signer')}</p>}
         {bid.status === 'final_signoff' && !bid.signed_off_at && has('final_signer') && <p className="text-xs text-muted-foreground">You cannot sign off a bid you created or submitted.</p>}
+
+        {bid.status === 'deadline_missed' && lead && (
+          <div className="space-y-2 rounded-md border border-rose-200 p-3">
+            <p className="font-semibold">Deadline missed{bid.outcome_reason ? '' : ': a reason is required'}</p>
+            {bid.missed_from && <p className="text-xs text-muted-foreground">Marked automatically. If it was sent on time or the deadline moved, reopen it, then record that.</p>}
+            <Textarea aria-label="Missed deadline reason" placeholder="Reason" value={comment} onChange={e => setComment(e.target.value)} />
+            <div className="flex gap-2">
+              <ActionButton disabled={busy || !comment.trim()} onClick={() => call('bd_resolve_missed', { p_id: bid.id, p_reason: comment, p_reopen: false }, 'Reason saved')}>Save reason</ActionButton>
+              {bid.missed_from && <ActionButton variant="outline" disabled={busy || !comment.trim()} onClick={() => call('bd_resolve_missed', { p_id: bid.id, p_reason: comment, p_reopen: true }, 'Bid reopened')}>Reopen bid</ActionButton>}
+            </div>
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-2">
           {bid.status === 'final_signoff' && bid.signed_off_at && lead && <Button type="button" onClick={() => setAction('submission')}>Record submission</Button>}

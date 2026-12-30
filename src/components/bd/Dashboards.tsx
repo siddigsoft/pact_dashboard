@@ -8,6 +8,7 @@ import {
   IN_PROGRESS, OPEN, SELECTED, bidHealth, daysLeft, deadlineLocal, goLabel, money, nextTask, ownerLabel, progress,
   STAGES, stageIndex, statusLabel, todayIso, type Bid,
 } from '@/lib/bd/bids';
+import { involves } from '@/lib/bd/reports';
 import type { BdData } from './data';
 
 const NAVY = '#1D3461';
@@ -65,12 +66,14 @@ function Bars({ entries, empty }: { entries: [string, number][]; empty: string }
 
 export function Overview({ data, open, userId, create }: { data: BdData; open: (id: string) => void; userId?: string; create?: () => void }) {
   const [filter, setFilter] = useState({ category: '', priority: '', country: '', client_name: '' });
+  const [person, setPerson] = useState('');
   const [drill, setDrill] = useState<string | null>(null);
   const [period, setPeriod] = useState<(typeof PERIODS)[number][0]>('all');
   const since = period === 'all' ? '' : period === 'year' ? `${new Date().getFullYear()}-01-01`
     : new Date(Date.now() - Number(period) * 86400000).toISOString().slice(0, 10);
   const bids = data.bids.filter(b => (!since || (b.created_at ?? '') >= since)
-    && (Object.keys(filter) as (keyof typeof filter)[]).every(k => !filter[k] || b[k] === filter[k]));
+    && (Object.keys(filter) as (keyof typeof filter)[]).every(k => !filter[k] || b[k] === filter[k])
+    && (!person || involves(b, person, data.tasks, data.members, data.decisions, data.people)));
   const unique = (k: keyof Bid) => [...new Set(data.bids.map(b => b[k]).filter(Boolean))] as string[];
   const signs = data.members.some(m => m.role === 'final_signer' && m.user_id === userId);
   const waiting = bids.filter(b => data.pending.some(p => p.bid_id === b.id) || (signs && b.status === 'final_signoff' && !b.signed_off_at));
@@ -86,12 +89,15 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
   const taskProgress = progress(data.tasks.filter(t => running.some(b => b.id === t.bid_id)));
   const upcoming = bids.filter(b => OPEN.includes(b.status)).filter(b => { const d = daysLeft(b); return d !== null && d >= 0 && d <= 30; })
     .sort((a, b) => daysLeft(a)! - daysLeft(b)!);
+  const inMonth = new Date(Date.now() + 30 * 86400000).toLocaleDateString('en-CA');
+  const clarifications = data.tasks.filter(t => t.kind === 'clarification' && !t.done_at && t.due && t.due <= inMonth)
+    .flatMap(t => { const b = bids.find(x => x.id === t.bid_id && x.status === 'submitted'); return b ? [{ t, b }] : []; });
   const spread = (k: 'client_name' | 'country' | 'category' | 'priority') =>
     Object.entries(bids.reduce<Record<string, number>>((m, b) => ({ ...m, [b[k] || 'Not set']: (m[b[k] || 'Not set'] ?? 0) + 1 }), {}))
       .sort((a, b) => b[1] - a[1]).slice(0, 6);
   const stages = ([['Draft', ['draft', 'returned']], ['SMT review', ['smt_review', 'hold']], ['Preparation', ['preparation']], ['Quality', ['quality_check']],
     ['Sign-off', ['final_signoff']], ['Submitted', ['submitted', 'shortlisted']], ['Won', ['won']]] as const)
-    .map(([name, statuses]) => ({ name, Bids: count([...statuses]) }));
+    .map(([name, statuses]) => ({ name, Bids: count([...statuses]), value: money(bids.filter(b => (statuses as readonly string[]).includes(b.status))) }));
   const goNoGo = [['Go', '#10b981'], ['Conditional Go', '#0ea5e9'], ['No-Go', '#ef4444'], ['Pending', '#f59e0b'], ['Not submitted', '#94a3b8']]
     .map(([name, color]) => ({ name, color, value: bids.filter(b => goLabel(b) === name).length }));
   const months = Array.from({ length: 6 }, (_, i) => {
@@ -108,7 +114,7 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
   return (
     <div className="space-y-4">
       <FilterBar label="Period:" icon={Calendar}
-        onClear={(period !== 'all' || Object.values(filter).some(Boolean)) && (() => { setPeriod('all'); setFilter({ category: '', priority: '', country: '', client_name: '' }); })}>
+        onClear={(period !== 'all' || !!person || Object.values(filter).some(Boolean)) && (() => { setPeriod('all'); setPerson(''); setFilter({ category: '', priority: '', country: '', client_name: '' }); })}>
         {PERIODS.map(([key, label]) => <Pill key={key} active={period === key} onClick={() => setPeriod(key)}>{label}</Pill>)}
         <span className="mx-1 h-5 w-px bg-border" />
         {(['category', 'client_name', 'priority', 'country'] as const).map(k => (
@@ -117,6 +123,10 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
             {unique(k).map(v => <option key={v}>{v}</option>)}
           </select>
         ))}
+        <select aria-label="Filter by person" className={selectClass} value={person} onChange={e => setPerson(e.target.value)}>
+          <option value="">Any person</option>
+          {[...new Set(data.members.map(m => m.user_id))].map(id => <option key={id} value={id}>{data.people[id] ?? 'Unknown user'}</option>)}
+        </select>
       </FilterBar>
 
       {data.bids.length === 0 && (
@@ -160,8 +170,9 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
         <Panel title={`At risk (${atRisk.length})`} icon={AlertTriangle}>
           {atRisk.length ? atRisk.map(b => <BidLine key={b.id} bid={b} open={open} badge={healthOf(data, b)} note={leftText(b)} />) : <Empty />}
         </Panel>
-        <Panel title="Deadlines in the next 30 days" icon={Clock}>
-          {upcoming.length ? upcoming.map(b => <BidLine key={b.id} bid={b} open={open} note={`${deadlineLocal(b.deadline, b.deadline_offset).slice(0, 10)} · ${leftText(b)}`} />) : <Empty />}
+        <Panel title="Next 30 days" icon={Clock}>
+          {upcoming.length ? upcoming.map(b => <BidLine key={b.id} bid={b} open={open} note={`${deadlineLocal(b.deadline, b.deadline_offset).slice(0, 10)} · ${leftText(b)}`} />) : !clarifications.length && <Empty />}
+          {clarifications.map(({ t, b }) => <BidLine key={t.id} bid={b} open={open} note={`Clarification due ${t.due}`} />)}
         </Panel>
       </div>
 
@@ -170,7 +181,7 @@ export function Overview({ data, open, userId, create }: { data: BdData; open: (
           <ResponsiveContainer width="100%" height={220}>
             <BarChart data={stages}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} /><YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={28} /><Tooltip />
+              <XAxis dataKey="name" tick={{ fontSize: 11 }} /><YAxis allowDecimals={false} tick={{ fontSize: 11 }} width={28} /><Tooltip formatter={(n: number, _: string, item: any) => [`${n} · value ${item.payload.value}`, 'Bids']} />
               <Bar dataKey="Bids" fill={NAVY} radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>

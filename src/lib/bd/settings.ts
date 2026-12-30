@@ -31,8 +31,15 @@ export interface BdConfig {
   schedule: { name: string; owner: BdRole; days_before: number }[];
   health: { red_days: number; amber_days: number; amber_task_days: number };
   lists: { categories: string[]; priorities: string[]; referrals: string[] };
+  /** A category's own score checks and task list; anything not set uses the default. */
+  templates?: Record<string, BdTemplate>;
   away: string[];
 }
+
+export type BdTemplate = { criteria?: BdConfig['scoring']['criteria']; schedule?: BdConfig['schedule'] };
+
+export const criteriaFor = (c: BdConfig, category?: string | null) => c.templates?.[category ?? '']?.criteria ?? c.scoring.criteria;
+export const scheduleFor = (c: BdConfig, category?: string | null) => c.templates?.[category ?? '']?.schedule ?? c.schedule;
 
 export const DEFAULT_BD_CONFIG: BdConfig = {
   approvals: { response_hours: 48, short_response_hours: 24, short_deadline_days: 14, budget_threshold: null, currency: 'USD' },
@@ -78,6 +85,7 @@ export function mergeBdConfig(saved: Partial<BdConfig> | null | undefined): BdCo
     schedule: s.schedule ?? d.schedule,
     health: { ...d.health, ...s.health },
     lists: { ...d.lists, ...s.lists },
+    templates: s.templates ?? {},
     away: s.away ?? [],
   };
 }
@@ -94,6 +102,12 @@ export function bdConfigErrors(c: BdConfig): string[] {
   if (budget_threshold !== null && !(budget_threshold >= 0)) errors.push('Budget threshold cannot be negative.');
   if (c.calendar.weekend.length >= 7) errors.push('At least one day must be a working day.');
   if (c.schedule.some(t => !t.name.trim() || t.days_before < 0)) errors.push('Every task needs a name and days of 0 or more.');
+  for (const [category, t] of Object.entries(c.templates ?? {})) {
+    if (t.criteria && (t.criteria.reduce((sum, x) => sum + x.weight, 0) !== 100 || t.criteria.some(x => !x.label.trim() || x.weight < 0))) {
+      errors.push(`${category} checks: every check needs a question, and weights must add up to 100.`);
+    }
+    if (t.schedule?.some(x => !x.name.trim() || x.days_before < 0)) errors.push(`${category} tasks: every task needs a name and days of 0 or more.`);
+  }
   return errors;
 }
 

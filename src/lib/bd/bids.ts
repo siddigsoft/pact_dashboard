@@ -1,3 +1,4 @@
+import { scheduleFor } from './settings';
 /** BD bids: shared types and the calculations shown before the database confirms them. */
 import { BD_ROLES, type BdConfig, type BdRole } from './settings';
 
@@ -23,6 +24,7 @@ export interface Bid {
   task_responsible: string | null; supporting_team: string | null; start_date: string | null; next_steps: string | null;
   version: number; score: number | null; rag: string | null; approvals_needed: number | null;
   signed_off_at?: string | null; client_submitted_at?: string | null; submission_method?: string | null; submission_proof?: string | null;
+  missed_from?: string | null;
   outcome_reason?: string | null; lessons?: string | null; partner_review?: boolean; parent_id?: string | null;
   partner_id?: string | null; crm_opportunity_id?: string | null;
   conditions: { text: string }[]; created_at: string; updated_at: string; submitted_at: string | null; decided_at: string | null;
@@ -93,16 +95,17 @@ export function daysLeft(b: Pick<Bid, 'deadline' | 'deadline_offset'>, today = t
 }
 
 /** Suggested due dates: days before the deadline, off weekends and holidays; short bids are spread out. */
-export function suggestTasks(deadline: string, today: string, config: BdConfig, weekendWorking: boolean): BidTask[] {
-  if (!deadline || !config.schedule.length) return [];
+export function suggestTasks(deadline: string, today: string, config: BdConfig, weekendWorking: boolean, category?: string | null): BidTask[] {
+  const schedule = scheduleFor(config, category);
+  if (!deadline || !schedule.length) return [];
   const end = toDay(deadline);
   const start = toDay(today);
-  const most = Math.max(...config.schedule.map(t => t.days_before));
-  const least = Math.min(...config.schedule.map(t => t.days_before));
+  const most = Math.max(...schedule.map(t => t.days_before));
+  const least = Math.min(...schedule.map(t => t.days_before));
   const short = end - start < most;
   const works = (day: number) => !config.calendar.holidays.includes(fromDay(day))
     && (weekendWorking || !config.calendar.weekend.includes(new Date(day * 86400000).getUTCDay()));
-  return config.schedule.map(t => {
+  return schedule.map(t => {
     let day = short
       ? start + Math.round(((most - t.days_before) / Math.max(1, most - least)) * Math.max(0, end - least - start))
       : end - t.days_before;

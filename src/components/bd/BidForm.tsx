@@ -6,6 +6,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import { approvalsNeeded, deadlineLocal, ownerLabel, scoreBid, suggestTasks, todayIso, daysLeft, type Bid, type BidFormData, type Criterion, type Row } from '@/lib/bd/bids';
+import { criteriaFor } from '@/lib/bd/settings';
 import { Attachments } from './Attachments';
 import { KeyExperts } from './KeyExperts';
 import { db, type BdData } from './data';
@@ -51,8 +52,16 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
   const result = scoreBid(criteria, config.scoring);
   const route = approvalsNeeded(v, config);
   const left = local ? daysLeft({ deadline: `${local.slice(0, 10)}T12:00:00Z`, deadline_offset: '+00:00' }) : null;
-  const changedChecks = JSON.stringify(criteria.map(c => [c.label, c.weight])) !== JSON.stringify(config.scoring.criteria.map(c => [c.label, c.weight]));
-  const suggest = (date = local.slice(0, 10), weekend = !!v.weekend_working) => suggestTasks(date, todayIso(), config, weekend);
+  const shape = (list: { label: string; weight: number }[]) => JSON.stringify(list.map(c => [c.label, c.weight]));
+  const changedChecks = shape(criteria) !== shape(criteriaFor(config, v.category));
+  const blank = (category?: string | null) => criteriaFor(config, category).map(c => ({ ...c, answer: null, note: '' }));
+  const suggest = (date = local.slice(0, 10), weekend = !!v.weekend_working, category = v.category) => suggestTasks(date, todayIso(), config, weekend, category);
+  // Checks nobody has touched and the suggested dates follow the category
+  const setCategory = (category: string) => set({
+    category,
+    ...(!changedChecks && criteria.every(c => c.answer === null && !c.note) ? { criteria: blank(category) } : {}),
+    ...(local ? { tasks: suggest(local.slice(0, 10), !!v.weekend_working, category) } : {}),
+  });
 
   const [added, setAdded] = useState<{ id: string; name: string }[]>([]);
   const donors = [...(data.donors ?? []), ...added];
@@ -93,7 +102,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
   );
   const list = (label: string, key: 'category' | 'priority', options: string[]) => (
     <Field label={label}>
-      <select className={select} value={v[key] ?? ''} onChange={e => set({ [key]: e.target.value })}>
+      <select className={select} value={v[key] ?? ''} onChange={e => (key === 'category' ? setCategory(e.target.value) : set({ [key]: e.target.value }))}>
         <option value="">Choose…</option>
         {options.map(o => <option key={o}>{o}</option>)}
       </select>

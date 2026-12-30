@@ -7,7 +7,7 @@ import { ActionButton, LineSkeleton, Panel } from './ui';
 import { useToast } from '@/hooks/use-toast';
 import type { BdAccess } from '@/hooks/use-bd-access';
 import { STATUS_LABELS, deadlineLocal, goLabel, ownerLabel, statusLabel, type Bid, type Row } from '@/lib/bd/bids';
-import type { BdRole } from '@/lib/bd/settings';
+import { criteriaFor, type BdRole } from '@/lib/bd/settings';
 import { Delivery } from './Delivery';
 import { CrmPanel } from './CrmPanel';
 import { Attachments } from './Attachments';
@@ -80,6 +80,11 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
     ['Objective', bid.objective], ['Assignment type', f.assignment_type], ['Duration', f.duration], ['Referred by', f.referrals?.join(', ')],
     ['Task responsible', bid.task_responsible], ['Supporting team', bid.supporting_team],
   ];
+  // The same answers under the default weights, when every check matches one of them
+  const standard = criteriaFor(data.config, bid.category);
+  const matched = bid.criteria.map(c => ({ ...c, weight: standard.find(d => d.label === c.label)?.weight }));
+  const defaultScore = matched.length === standard.length && matched.every(c => c.weight !== undefined && c.answer !== null)
+    ? matched.reduce((sum, c) => sum + (c.answer ? c.weight! : 0), 0) : null;
   const tables: [string, Row[] | undefined][] = [['Key experts', f.experts], ['Supporting roles', f.support], ['Deliverables', f.deliverables], ['Consortium partners', f.partners], ['Writing assignments', f.writing]];
 
   return (
@@ -138,6 +143,7 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
 
       <Block title="Selection checks" icon={Target}>
         {bid.criteria.map((c, i) => <p key={i}>{c.answer === null ? '—' : c.answer ? 'Yes' : 'No'} · {c.label} ({c.weight}){c.note && <span className="text-muted-foreground"> · {c.note}</span>}</p>)}
+        {defaultScore !== null && bid.score !== null && defaultScore !== bid.score && <p>Score with the default weights: {defaultScore} (with this bid's weights: {bid.score})</p>}
         {bid.weights_reason && <p className="text-muted-foreground">Checks changed from the default: {bid.weights_reason}</p>}
         {[bid.new_client && 'New client', bid.new_geography && 'New country or area', bid.new_consortium && 'New consortium partner', bid.above_threshold && 'Above budget threshold', bid.require_two && `Two approvals requested: ${bid.require_two_reason}`].filter(Boolean).map(t => <p key={String(t)}>• {t}</p>)}
       </Block>

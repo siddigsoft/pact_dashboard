@@ -22,8 +22,13 @@ export function Register({ data, canEdit, open, create }: {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [hidden, setHidden] = useState<string[]>([]);
+  const [sort, setSort] = useState<{ column: string; up: boolean } | null>(null);
   const rows = data.bids.filter(b => (!status || b.status === status)
     && Object.values(registerRow(b)).join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  if (sort) {
+    const value = (b: Bid) => registerRow(b)[sort.column as keyof ReturnType<typeof registerRow>];
+    rows.sort((a, b) => String(value(a)).localeCompare(String(value(b)), undefined, { numeric: true }) * (sort.up ? 1 : -1));
+  }
   const columns = Object.keys(registerRow({ tasks: [] } as unknown as Bid)) as (keyof ReturnType<typeof registerRow>)[];
   const shown = columns.filter(c => !hidden.includes(c));
   const open_ = data.bids.filter(b => OPEN.includes(b.status));
@@ -65,7 +70,13 @@ export function Register({ data, canEdit, open, create }: {
       </FilterBar>
       <TableCard>
         <table className="w-full min-w-[1400px] text-xs">
-          <thead className={tableHead}><tr>{shown.map(c => <th key={c} className="p-2">{c}</th>)}</tr></thead>
+          <thead className={tableHead}><tr>{shown.map(c => (
+            <th key={c} className="p-2" aria-sort={sort?.column === c ? (sort.up ? 'ascending' : 'descending') : undefined}>
+              <button type="button" className="font-semibold uppercase" onClick={() => setSort({ column: c, up: sort?.column === c ? !sort.up : true })}>
+                {c}{sort?.column === c && <span aria-hidden> {sort.up ? '▲' : '▼'}</span>}
+              </button>
+            </th>
+          ))}</tr></thead>
           <tbody>
             {rows.map(b => {
               const values = registerRow(b);

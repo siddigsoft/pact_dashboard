@@ -8,11 +8,12 @@ import { ActionButton, Panel, ScreenSkeleton } from '@/components/bd/ui';
 import { useToast } from '@/hooks/use-toast';
 import { useAuthorization } from '@/hooks/use-authorization';
 import {
-  BD_ROLES, bdConfigErrors, bdPeopleWarnings, mergeBdConfig,
-  type BdConfig, type BdMember, type BdRole,
+  BD_ROLES, bdConfigErrors, bdPeopleWarnings, criteriaFor, mergeBdConfig, scheduleFor,
+  type BdConfig, type BdMember, type BdRole, type BdTemplate,
 } from '@/lib/bd/settings';
 
-interface Person { id: string; name: string }
+interface Person { id: string; name: string; disabled: boolean }
+const DISABLED = ['rejected', 'inactive', 'suspended', 'deactivated', 'disabled'];
 interface LogRow { id: number; changed_at: string; changed_by: string | null }
 
 // The generated database types do not include the BD tables yet
@@ -53,13 +54,15 @@ export default function BdPipelineSettings() {
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [checksFor, setChecksFor] = useState('');
+  const [tasksFor, setTasksFor] = useState('');
 
   const load = async () => {
     setProblem(null);
     const [settings, roles, profiles, history] = await Promise.all([
       db.from('bd_settings').select('config, updated_at').eq('id', 1).maybeSingle(),
       db.from('bd_role_members').select('role, user_id'),
-      db.from('profiles').select('id, full_name, email').order('full_name'),
+      db.from('profiles').select('id, full_name, email, status').order('full_name'),
       db.from('bd_settings_log').select('id, changed_at, changed_by').order('id', { ascending: false }).limit(10),
     ]);
     const error = settings.error ?? roles.error ?? profiles.error ?? history.error;
@@ -72,7 +75,7 @@ export default function BdPipelineSettings() {
     setConfig(mergeBdConfig(settings.data?.config));
     setUpdatedAt(settings.data?.updated_at ?? null);
     setMembers(roles.data ?? []);
-    setPeople((profiles.data ?? []).map((p: any) => ({ id: p.id, name: p.full_name || p.email || p.id })));
+    setPeople((profiles.data ?? []).map((p: any) => ({ id: p.id, name: p.full_name || p.email || p.id, disabled: DISABLED.includes(p.status) })));
     setLog(history.data ?? []);
     setDirty(false);
   };
@@ -96,7 +99,11 @@ export default function BdPipelineSettings() {
     setDirty(true);
   };
   const errors = bdConfigErrors(config);
-  const warnings = bdPeopleWarnings(members);
+  const warnings = [
+    ...members.filter(m => people.find(p => p.id === m.user_id)?.disabled ?? !people.some(p => p.id === m.user_id))
+      .map(m => `${nameOf(m.user_id)} has a disabled or removed account. Choose a replacement for: ${BD_ROLES[m.role]}. Their open tasks move to the replacement.`),
+    ...bdPeopleWarnings(members),
+  ];
 
   const save = async () => {
     setSaving(true);
@@ -158,7 +165,28 @@ export default function BdPipelineSettings() {
     </div>
   );
 
-  const { approvals: a, scoring, calendar, schedule, health, lists } = config;
+  const { approvals: a, scoring, calendar, health, lists } = config;
+  const criteria = criteriaFor(config, checksFor);
+  const schedule = scheduleFor(config, tasksFor);
+  const setTemplate = (category: string, patch: BdTemplate) => {
+    const next = { ...config.templates?.[category], ...patch };
+    const templates = { ...config.templates };
+    if (next.criteria || next.schedule) templates[category] = next; else delete templates[category];
+    change({ templates });
+  };
+  const setCriteria = (list: typeof criteria) => (checksFor ? setTemplate(checksFor, { criteria: list }) : change({ scoring: { ...scoring, criteria: list } }));
+  const setSchedule = (list: typeof schedule) => (tasksFor ? setTemplate(tasksFor, { schedule: list }) : change({ schedule: list }));
+  const categoryPicker = (label: string, value: string, set: (v: string) => void, own: boolean, reset: () => void) => (
+    <div className="flex flex-wrap items-center gap-2">
+      <select aria-label={label} className={`${selectClass} w-auto`} value={value} onChange={e => set(e.target.value)}>
+        <option value="">Default (all categories)</option>
+        {lists.categories.filter(Boolean).map(c => <option key={c}>{c}</option>)}
+      </select>
+      {value && (own
+        ? <Button type="button" size="sm" variant="ghost" onClick={reset}>Use the default again</Button>
+        : <span className="text-xs text-muted-foreground">Uses the default until you change something here.</span>)}
+    </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -213,23 +241,24 @@ export default function BdPipelineSettings() {
         </div>
       </Section>
 
-      <Section title="Default selection checks and score" icon={Target} help="The starting template. Weights must add up to 100.">
-        {scoring.criteria.map((c, i) => {
+      <Section title="Default selection checks and score" icon={Target} help="The starting template, for all bids or one category. Weights must add up to 100.">
+        {categoryPicker('Checks for category', checksFor, setChecksFor, !!config.templates?.[checksFor]?.criteria, () => setTemplate(checksFor, { criteria: undefined }))}
+        {criteria.map((c, i) => {
           const set = (patch: Partial<typeof c>) =>
-            change({ scoring: { ...scoring, criteria: scoring.criteria.map((x, j) => (j === i ? { ...x, ...patch } : x)) } });
+            setCriteria(criteria.map((x, j) => (j === i ? { ...x, ...patch } : x)));
           return (
             <div key={i} className="flex gap-2">
               <Input aria-label="Check question" value={c.label} onChange={e => set({ label: e.target.value })} />
               <Input aria-label="Weight" type="number" min={0} className="w-24" value={c.weight} onChange={e => set({ weight: Number(e.target.value) })} />
               <Button type="button" variant="ghost" size="icon" aria-label="Remove check"
-                onClick={() => change({ scoring: { ...scoring, criteria: scoring.criteria.filter((_, j) => j !== i) } })}>
+                onClick={() => setCriteria(criteria.filter((_, j) => j !== i))}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>
           );
         })}
         <Button type="button" variant="outline" size="sm"
-          onClick={() => change({ scoring: { ...scoring, criteria: [...scoring.criteria, { label: '', weight: 0 }] } })}>
+          onClick={() => setCriteria([...criteria, { label: '', weight: 0 }])}>
           <Plus className="h-4 w-4 mr-1" /> Add check
         </Button>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -270,9 +299,10 @@ export default function BdPipelineSettings() {
         </div>
       </Section>
 
-      <Section title="Default task schedule" icon={ListChecks} help="Days before the donor deadline.">
+      <Section title="Default task schedule" icon={ListChecks} help="Days before the donor deadline, for all bids or one category.">
+        {categoryPicker('Tasks for category', tasksFor, setTasksFor, !!config.templates?.[tasksFor]?.schedule, () => setTemplate(tasksFor, { schedule: undefined }))}
         {schedule.map((t, i) => {
-          const set = (patch: Partial<typeof t>) => change({ schedule: schedule.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+          const set = (patch: Partial<typeof t>) => setSchedule(schedule.map((x, j) => (j === i ? { ...x, ...patch } : x)));
           return (
             <div key={i} className="flex flex-wrap sm:flex-nowrap gap-2">
               <Input aria-label="Task name" value={t.name} onChange={e => set({ name: e.target.value })} />
@@ -280,13 +310,13 @@ export default function BdPipelineSettings() {
                 {(Object.keys(BD_ROLES) as BdRole[]).map(r => <option key={r} value={r}>{BD_ROLES[r]}</option>)}
               </select>
               <Input aria-label="Days before deadline" type="number" min={0} className="w-20" value={t.days_before} onChange={e => set({ days_before: Number(e.target.value) })} />
-              <Button type="button" variant="ghost" size="icon" aria-label="Remove task" onClick={() => change({ schedule: schedule.filter((_, j) => j !== i) })}>
+              <Button type="button" variant="ghost" size="icon" aria-label="Remove task" onClick={() => setSchedule(schedule.filter((_, j) => j !== i))}>
                 <Trash2 className="h-4 w-4" />
               </Button>
             </div>
           );
         })}
-        <Button type="button" variant="outline" size="sm" onClick={() => change({ schedule: [...schedule, { name: '', owner: 'bd_lead', days_before: 2 }] })}>
+        <Button type="button" variant="outline" size="sm" onClick={() => setSchedule([...schedule, { name: '', owner: 'bd_lead', days_before: 2 }])}>
           <Plus className="h-4 w-4 mr-1" /> Add task
         </Button>
       </Section>
