@@ -68,6 +68,7 @@
   import Logo from "../assets/logo.png";
   import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
   import { useAppContext } from "@/context/AppContext";
+  import { useBdAccess } from '@/hooks/use-bd-access';
   import { supabase } from "@/lib/supabase";
   import { 
     Sidebar, 
@@ -563,9 +564,6 @@
     if (hasCrmAccess && !isHidden('/crm')) {
       crmItems.push({ id: 'crm-hub', title: 'CRM', url: '/crm', icon: Handshake, priority: 1, isPinned: isPinned('/crm') });
     }
-    if ((isSuperAdmin || isAdmin) && !isHidden('/bd-pipeline')) {
-      crmItems.push({ id: 'bd-pipeline', title: 'BD Pipeline', url: '/bd-pipeline', icon: Handshake, priority: 2, isPinned: isPinned('/bd-pipeline') });
-    }
     if (crmItems.length) groups.push({ id: 'crm-hub-group', label: 'Hub', order: 5.81, items: crmItems, parentGroup: 'crm' } as any);
 
     // â”€â”€ Surveys â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -652,6 +650,7 @@
     const { pathname, search } = useLocation();
     const navigate = useNavigate();
     const { currentUser, logout, roles } = useAppContext();
+    const { data: bdAccess } = useBdAccess(currentUser?.id);
     const { showDueReminders } = useSiteVisitReminders();
     const { state, isMobile, setOpenMobile } = useSidebar();
     const isSidebarCollapsed = state === 'collapsed';
@@ -1180,10 +1179,19 @@
           .filter(g => g.items.length > 0);
       }
 
+      // BD Pipeline follows BD team membership, not only app roles
+      if (bdAccess?.view || isSuperAdmin || currentUser?.role?.toLowerCase() === 'admin') {
+        if (!groups.some(g => g.items.some(item => item.url === '/bd-pipeline'))
+          && !(isSuperAdmin ? false : menuPrefs.hiddenItems.includes('/bd-pipeline'))) {
+          groups.push({ id: 'crm-bd-group', label: 'Bids', order: 5.82, parentGroup: 'crm',
+            items: [{ id: 'bd-pipeline', title: 'BD Pipeline', url: '/bd-pipeline', icon: Handshake, priority: 2 }] } as any);
+        }
+      }
+
       return groups.filter(g => g.items.length > 0);
     // viewAs MUST be in the dep array — switching between two non-SA roles doesn't
     // change isSuperAdmin (stays false), so without viewAs the sidebar never re-renders.
-    }, [currentUser, sidebarRoles, perms, isSuperAdmin, menuPrefs, hasMonitoringAccess, isFundHolder, pageOverrideMap, sidebarRoleConfigs, currentAccessManifest, viewAs]);
+    }, [currentUser, sidebarRoles, perms, isSuperAdmin, menuPrefs, hasMonitoringAccess, isFundHolder, pageOverrideMap, sidebarRoleConfigs, currentAccessManifest, viewAs, bdAccess?.view]);
 
     const toggleGroupCollapse = (groupId: string) => {
       setCollapsedGroups(prev => {

@@ -131,7 +131,7 @@ const ReconciliationDashboard = lazy(() => import('./pages/ReconciliationDashboa
 const QuestionnaireAnalytics = lazy(() => import('./pages/QuestionnaireAnalytics'));
 const DCTPDMDashboard = lazy(() => import('./pages/DCTPDMDashboard'));
 const DCTPDMPublicPage = lazy(() => import('./pages/DCTPDMPublicPage'));
-const BdPipelineSettings = lazy(() => import('@/pages/BdPipelineSettings'));
+const BdPipeline = lazy(() => import('@/pages/BdPipeline'));
 const OdkFieldTeamCoverage = lazy(() => import('./pages/OdkFieldTeamCoverage'));
 const OdkPublicDashboardPage = lazy(() => import('./pages/OdkPublicDashboardPage'));
 const ExternalContributorPage = lazy(() => import('./pages/ExternalContributorPage'));
@@ -261,7 +261,7 @@ import {
   resolveRouteAccessTarget,
   getPageLabel,
 } from './lib/page-roles';
-import { evaluateManifestRouteAccess } from './lib/current-user-access';
+import { evaluateManifestRouteAccess, manifestPageHasExplicitDenial } from './lib/current-user-access';
 import { MobilePermissionGuard } from './components/mobile/MobilePermissionGuard';
 import { LiveDashboardProvider } from './context/realtime/LiveDashboardContext';
 import SessionManager from './components/layout/SessionManager';
@@ -377,7 +377,10 @@ const PageRouteGuard = ({ children }: { children: React.ReactNode }) => {
     location.search,
     location.hash,
   );
-  return allowed
+  // BD team members can hold any app role. The page and the database check BD
+  // membership themselves; an explicit page block still applies.
+  const bdMemberRoute = slug === 'bd-pipeline' && !manifestPageHasExplicitDenial(currentAccessManifest, slug);
+  return allowed || bdMemberRoute
     ? <>{children}</>
     : <PageAccessDenied pageLabel={getPageLabel(slug)} reason="role" />;
 };
@@ -511,7 +514,7 @@ const AppRoutes = () => {
   <Route element={<AuthGuard><PageRouteGuard><MainLayout /></PageRouteGuard></AuthGuard>}>
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/odk-dashboard" element={<OdkFieldTeamCoverage />} />
-        <Route path="/bd-pipeline" element={<BdPipelineSettings />} />
+        <Route path="/bd-pipeline" element={<BdPipeline />} />
         <Route path="/mmp" element={<MMP />} />
         <Route path="/mmp/upload" element={<MMPUpload />} />
         <Route path="/mmp/incentive-settings" element={<IncentiveSettingsPage />} />

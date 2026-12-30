@@ -164,10 +164,10 @@ export default function BdPipelineSettings() {
   const { approvals: a, scoring, calendar, schedule, health, lists } = config;
 
   return (
-    <div className="p-4 md:p-6 space-y-4 max-w-5xl mx-auto">
+    <div className="space-y-4 max-w-5xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">BD Pipeline settings</h1>
+          <h2 className="text-lg font-bold">BD Pipeline settings</h2>
           <p className="text-sm text-muted-foreground">
             {updatedAt ? 'Changes apply to new decisions and tasks.' : 'Nothing saved yet. The approved defaults are filled in.'}
           </p>

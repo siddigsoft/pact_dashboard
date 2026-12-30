@@ -1,0 +1,166 @@
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Pencil, Send } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useToast } from '@/hooks/use-toast';
+import type { BdAccess } from '@/hooks/use-bd-access';
+import { STATUS_LABELS, deadlineLocal, goLabel, ownerLabel, type Bid, type Row } from '@/lib/bd/bids';
+import type { BdRole } from '@/lib/bd/settings';
+import { Attachments } from './Attachments';
+import { db, notifyBd, type BdData } from './data';
+
+const DECISIONS: Record<string, string> = { go: 'Go', conditional_go: 'Conditional Go', return: 'Return', no_go: 'No-Go' };
+const SLOTS: Record<string, string> = { single: 'Approver', business: 'Business or technical lead', executive: 'Executive or finance lead', final: 'Final signer' };
+
+function Block({ title, children }: { title: string; children: React.ReactNode }) {
+  return <Card><CardHeader className="pb-2"><CardTitle className="text-base">{title}</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">{children}</CardContent></Card>;
+}
+
+export function BidDetail({ bid, data, access, onBack, onEdit, reload }: {
+  bid: Bid; data: BdData; access: BdAccess; onBack: () => void; onEdit: () => void; reload: () => Promise<void>;
+}) {
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+  const [decision, setDecision] = useState('go');
+  const [comment, setComment] = useState('');
+  const [conditions, setConditions] = useState('');
+  const [next, setNext] = useState(bid.next_steps ?? '');
+  const [activity, setActivity] = useState<{ id: number; at: string; actor: string; action: string; detail: string | null }[]>([]);
+  const editable = access.edit && ['draft', 'returned'].includes(bid.status);
+  const slot = data.pending.find(p => p.bid_id === bid.id)?.slot;
+  const decisions = data.decisions.filter(d => d.bid_id === bid.id);
+  const who = (id: string) => data.people[id] ?? 'Unknown user';
+  const primary = (role: string) => data.members.filter(m => m.role === role).map(m => m.user_id);
+
+  useEffect(() => {
+    db.from('bd_activity').select('*').eq('bid_id', bid.id).order('id', { ascending: false }).limit(50)
+      .then(({ data: rows }: any) => setActivity(rows ?? []));
+  }, [bid.id, bid.updated_at]);
+
+  const run = async (call: PromiseLike<{ data: any; error: any }>, done: string, after?: (result: any) => void) => {
+    setBusy(true);
+    const { data: result, error } = await call;
+    setBusy(false);
+    if (error) { toast({ title: 'Not done', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: done });
+    after?.(result);
+    await reload();
+  };
+
+  const submit = () => run(db.rpc('bd_submit', { p_id: bid.id }), 'Sent for Go/No-Go', result => {
+    const roles = result.approvals_needed === 2 ? ['approver_business', 'approver_executive'] : ['approver_single'];
+    // The backup is told straight away when the approver is away
+    const approvers = roles.flatMap(role => primary(role).every(id => data.config.away.includes(id)) ? primary(`${role}_backup`) : primary(role));
+    notifyBd(approvers, bid, 'BD bid waiting for your decision', 'please give your Go / No-Go.');
+  });
+  const decide = () => run(
+    db.rpc('bd_decide', {
+      p_id: bid.id, p_version: bid.version, p_decision: decision, p_comment: comment || null,
+      p_conditions: conditions.split('\n').map(t => t.trim()).filter(Boolean).map(text => ({ text })),
+    }),
+    'Decision recorded',
+    status => {
+      const team = [...primary('bd_lead'), ...primary('bd_member')];
+      const people = status === 'hold' ? [...team, ...decisions.filter(d => d.version === bid.version).map(d => d.approver_id)] : team;
+      notifyBd(people, bid, `BD bid: ${STATUS_LABELS[status]}`, status === 'hold' ? 'the approvers disagree; please arrange a 10-minute call.' : `decision recorded (${DECISIONS[decision]}).`);
+      setComment(''); setConditions('');
+    });
+
+  const f = bid.form ?? {};
+  const info: [string, unknown][] = [
+    ['Client', bid.client_name], ['Country', bid.country], ['Category', bid.category], ['Submission type', bid.submission_type],
+    ['Priority', bid.priority], ['Deadline', bid.deadline && `${deadlineLocal(bid.deadline, bid.deadline_offset).replace('T', ' ')} (UTC${bid.deadline_offset})`],
+    ['Estimated value', bid.estimated_value && `${bid.currency} ${Number(bid.estimated_value).toLocaleString()}`],
+    ['Objective', bid.objective], ['Assignment type', f.assignment_type], ['Duration', f.duration], ['Referred by', f.referrals?.join(', ')],
+    ['Task responsible', bid.task_responsible], ['Supporting team', bid.supporting_team],
+  ];
+  const tables: [string, Row[] | undefined][] = [['Key experts', f.experts], ['Supporting roles', f.support], ['Deliverables', f.deliverables], ['Consortium partners', f.partners], ['Writing assignments', f.writing]];
+
+  return (
+    <div className="space-y-4">
+      <Button type="button" variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4 mr-1" /> Back</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-lg font-bold">BD {bid.bd_no} · {bid.title}</h2>
+        <Badge variant="secondary">{STATUS_LABELS[bid.status]}</Badge>
+        {bid.score !== null && <Badge variant="outline">Score {bid.score} · {bid.rag?.toUpperCase()} · {bid.approvals_needed} approval(s)</Badge>}
+        {bid.version > 1 && <Badge variant="outline">Version {bid.version}</Badge>}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {editable && <Button type="button" variant="outline" onClick={onEdit}><Pencil className="h-4 w-4 mr-1" /> Edit</Button>}
+        {editable && <Button type="button" disabled={busy || !data.saved} onClick={() => void submit()}><Send className="h-4 w-4 mr-1" /> Send for Go/No-Go</Button>}
+        {access.admin && bid.status === 'no_go' && <Button type="button" variant="outline" disabled={busy} onClick={() => confirm('Reopen this No-Go?') && void run(db.rpc('bd_reopen', { p_id: bid.id }), 'Reopened')}>Reopen</Button>}
+      </div>
+      {editable && !data.saved && <p className="text-xs text-destructive">An administrator must save the BD settings before bids can be sent.</p>}
+
+      {slot && (
+        <Block title={`Your decision (${SLOTS[slot]})`}>
+          {bid.status === 'hold' && <p className="text-amber-700">The approvers disagree. Record what was agreed after the call.</p>}
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(DECISIONS).map(([k, l]) => <Button key={k} type="button" size="sm" variant={decision === k ? 'default' : 'outline'} onClick={() => setDecision(k)}>{l}</Button>)}
+          </div>
+          <Textarea aria-label="Comment" placeholder={decision === 'go' && bid.status !== 'hold' ? 'Comment (optional)' : 'Comment (required)'} value={comment} onChange={e => setComment(e.target.value)} />
+          {decision === 'conditional_go' && <Textarea aria-label="Conditions" placeholder="Conditions, one per line" value={conditions} onChange={e => setConditions(e.target.value)} />}
+          <Button type="button" disabled={busy} onClick={() => void decide()}>Record decision</Button>
+        </Block>
+      )}
+
+      {decisions.length > 0 && (
+        <Block title={`Decisions · ${goLabel(bid)}`}>
+          {decisions.map(d => (
+            <p key={`${d.version}-${d.slot}`}>
+              <b>{DECISIONS[d.decision]}</b> · {who(d.approver_id)} ({SLOTS[d.slot]}), version {d.version}, {new Date(d.decided_at).toLocaleString()}
+              {d.comment && <span className="block text-muted-foreground">{d.comment}</span>}
+              {d.conditions?.map(c => <span key={c.text} className="block">• {c.text}</span>)}
+            </p>
+          ))}
+        </Block>
+      )}
+
+      <Block title="Opportunity">
+        <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
+          {info.filter(([, v]) => v).map(([l, v]) => <div key={l}><dt className="text-xs text-muted-foreground">{l}</dt><dd>{String(v)}</dd></div>)}
+        </dl>
+        {([['About', f.about], ['Purpose', f.purpose], ['Rationale', f.rationale], ['Scope of work', f.sow]] as const).filter(([, v]) => v).map(([l, v]) => (
+          <div key={l}><p className="text-xs text-muted-foreground">{l}</p><p className="whitespace-pre-wrap">{v}</p></div>
+        ))}
+      </Block>
+
+      <Block title="Selection checks">
+        {bid.criteria.map((c, i) => <p key={i}>{c.answer === null ? '—' : c.answer ? 'Yes' : 'No'} · {c.label} ({c.weight}){c.note && <span className="text-muted-foreground"> · {c.note}</span>}</p>)}
+        {bid.weights_reason && <p className="text-muted-foreground">Checks changed from the default: {bid.weights_reason}</p>}
+        {[bid.new_client && 'New client', bid.new_geography && 'New country or area', bid.new_consortium && 'New consortium partner', bid.above_threshold && 'Above budget threshold', bid.require_two && `Two approvals requested: ${bid.require_two_reason}`].filter(Boolean).map(t => <p key={String(t)}>• {t}</p>)}
+      </Block>
+
+      {tables.some(([, rows]) => rows?.length) && (
+        <Block title="Team and delivery">
+          {tables.filter(([, rows]) => rows?.length).map(([title, rows]) => (
+            <div key={title}><p className="font-semibold">{title}</p>{rows!.map((r, i) => <p key={i}>{Object.values(r).filter(Boolean).join(' · ')}</p>)}</div>
+          ))}
+        </Block>
+      )}
+
+      <Block title="Task dates">
+        {bid.tasks.length === 0 && <p className="text-muted-foreground">No dates yet.</p>}
+        {bid.tasks.map((t, i) => <p key={i}>{t.due} · {t.name} · <span className="text-muted-foreground">{ownerLabel(t.owner)}: {data.members.filter(m => m.role === (t.owner as BdRole)).map(m => who(m.user_id)).join(', ') || 'not chosen'}</span></p>)}
+        {bid.weekend_working && <p className="text-amber-700">Weekend working (online) is on.</p>}
+      </Block>
+
+      <Block title="Files"><Attachments bidId={bid.id} editable={editable} /></Block>
+
+      <Block title="Challenges and next steps">
+        {access.edit ? (
+          <>
+            <Textarea aria-label="Challenges and next steps" value={next} onChange={e => setNext(e.target.value)} />
+            <Button type="button" size="sm" variant="outline" disabled={busy || next === (bid.next_steps ?? '')} onClick={() => void run(db.rpc('bd_set_next_steps', { p_id: bid.id, p_text: next }), 'Saved')}>Save</Button>
+          </>
+        ) : <p className="whitespace-pre-wrap">{bid.next_steps || '—'}</p>}
+      </Block>
+
+      <Block title="History">
+        {activity.map(a => <p key={a.id} className="text-xs">{new Date(a.at).toLocaleString()} · {who(a.actor)} · {a.action}{a.detail ? ` · ${a.detail}` : ''}</p>)}
+      </Block>
+    </div>
+  );
+}
