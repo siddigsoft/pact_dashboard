@@ -2,8 +2,9 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Row } from '@/lib/bd/bids';
-import { SYSTEM_CV, duplicatesOf, latestCv, tenderHistory } from '@/lib/bd/experts';
+import { SYSTEM_CV, duplicatesOf, latestCv, latestPhoto, tenderHistory } from '@/lib/bd/experts';
 import type { BdData } from './data';
+import { ExpertPhoto } from './ExpertPhoto';
 
 const select = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 const COLUMNS: [string, string][] = [['name', 'Name'], ['position', 'Position'], ['profession', 'Profession'], ['role', 'Role'], ['experience', 'Experience']];
@@ -42,6 +43,7 @@ export function KeyExperts({ data, rows, bidId, onChange, savedWhen = 'when the 
         return (
           <div key={i} className="space-y-1">
             <div className="flex flex-wrap gap-2 md:flex-nowrap">
+              {r.expert_id && <ExpertPhoto name={r.name ?? ''} path={latestPhoto(r.expert_id, data.expertFiles)?.path} />}
               {COLUMNS.map(([col, label]) => (
                 <Input key={col} aria-label={`Key experts: ${label}`} placeholder={label} list={col === 'position' || col === 'role' ? 'bd-positions' : undefined} value={r[col] ?? ''}
                   onChange={e => (col === 'name' ? rename(i, e.target.value) : edit(i, { [col]: e.target.value }))} />

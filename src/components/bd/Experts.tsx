@@ -9,10 +9,12 @@ import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import { useToast } from '@/hooks/use-toast';
 import { exportToExcel } from '@/utils/report-export';
 import {
-  EXPERT_LISTS, RELATIONSHIPS, cvStatus, duplicatesOf, filterExperts, latestCv, overlapping, tenderHistory,
+  EXPERT_LISTS, RELATIONSHIPS, cvStatus, duplicatesOf, filterExperts, latestCv, latestPhoto, overlapping, tenderHistory,
   type Expert, type ExpertFile, type ExpertFilter,
 } from '@/lib/bd/experts';
-import { downloadCv, type CvStyle } from '@/lib/bd/cv';
+import { downloadCv, type CvPhoto, type CvStyle } from '@/lib/bd/cv';
+import { missingExpertFields } from '@/lib/bd/settings';
+import { ExpertPhoto } from './ExpertPhoto';
 import { buildExpertTemplate, readExpertTemplate } from '@/lib/bd/expertTemplate';
 import { downloadBook } from '@/lib/bd/template';
 import { statusLabel, todayIso, type Row } from '@/lib/bd/bids';
@@ -76,7 +78,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
               const cv = cvStatus(e, data.expertFiles);
               return (
                 <tr key={e.id} className="cursor-pointer border-t hover:bg-muted/50" onClick={() => choose(e.id)}>
-                  <td className="p-2"><button type="button" className="text-left font-medium">{e.full_name}</button></td>
+                  <td className="p-2"><button type="button" className="flex items-center gap-2 text-left font-medium"><ExpertPhoto name={e.full_name} path={latestPhoto(e.id, data.expertFiles)?.path} />{e.full_name}</button></td>
                   <td className="p-2">{e.profession}</td>
                   <td className="p-2">{e.years_experience}</td>
                   <td className="p-2">{RELATIONSHIPS[e.relationship]}</td>
@@ -105,8 +107,10 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
   const [kind, setKind] = useState<keyof typeof KINDS>('cv');
   const [position, setPosition] = useState('');
   const [withDob, setWithDob] = useState(false);
+  const [withPhoto, setWithPhoto] = useState(true);
   const history = tenderHistory(expert.id, data.bids);
-  const files = data.expertFiles.filter(f => f.expert_id === expert.id).sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at));
+  const photo = latestPhoto(expert.id, data.expertFiles);
+  const files = data.expertFiles.filter(f => f.expert_id === expert.id && f.kind !== 'photo').sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at));
   const dob = data.expertDob[expert.id];
   if (editing) return <ExpertForm data={data} expert={expert} onBack={() => setEditing(false)} saved={async () => { await reload(); setEditing(false); }} />;
 
@@ -140,8 +144,9 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
   };
   const remove = async () => {
     if (!confirm(`Delete ${expert.full_name} and their files? This cannot be undone.`)) return;
-    if (files.length) {
-      const { error } = await db.storage.from('bd-experts').remove(files.map(f => f.path));
+    const stored = data.expertFiles.filter(f => f.expert_id === expert.id).map(f => f.path);
+    if (stored.length) {
+      const { error } = await db.storage.from('bd-experts').remove(stored);
       if (error) return fail('Not deleted', error.message);
     }
     const { error } = await db.rpc('bd_delete_expert', { p_id: expert.id });
@@ -149,12 +154,14 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
     back();
     await reload();
   };
-  const cv = (style: CvStyle) => downloadCv(expert, style, { position, dob: withDob ? dob : null, tenders: history })
+  const cv = async (style: CvStyle) => downloadCv(expert, style, { position, dob: withDob ? dob : null, tenders: history, photo: withPhoto && photo ? await loadPhoto(photo.path) : null })
     .catch((e: Error) => fail('Could not create the CV', e.message));
 
   const info: [string, unknown][] = [
     ['Profession', expert.profession], ['Specialisations', expert.specialisations], ['Years of experience', expert.years_experience],
     ['Qualifications', expert.qualifications], ['Languages', expert.languages.map(l => l.language).join(', ')], ['Countries worked in', expert.countries],
+    ['Professional memberships', expert.memberships], ['Training and certificates', expert.training], ['Computer and other skills', expert.computer_skills],
+    ['Publications', expert.publications], ['References', expert.referees],
     ['Email', expert.email], ['Phone', expert.phone], ['Nationality', expert.nationality], ['Country of residence', expert.residence],
     ['Relationship', RELATIONSHIPS[expert.relationship]], ['Partner firm', expert.partner_firm], ['Date of birth (restricted)', canEdit ? dob : null],
     ['Consent to store CV', expert.consent_on ? `${expert.consent_on}${expert.consent_note ? ` · ${expert.consent_note}` : ''}` : null],
@@ -164,6 +171,7 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
     <div className="space-y-4">
       <Button type="button" variant="ghost" size="sm" onClick={back}><ArrowLeft className="mr-1 h-4 w-4" />All experts</Button>
       <div className="flex flex-wrap items-center gap-2">
+        <ExpertPhoto name={expert.full_name} path={photo?.path} className="h-24 w-20" />
         <h2 className="mr-auto text-lg font-bold">{expert.full_name}</h2>
         {canEdit && <Button type="button" variant="outline" onClick={() => setEditing(true)}>Edit</Button>}
         {canEdit && !history.length && <Button type="button" variant="outline" onClick={() => void remove()}><Trash2 className="mr-1 h-4 w-4" />Delete</Button>}
@@ -171,6 +179,8 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
       {!expert.consent_on && <p className="flex items-center gap-1 text-sm text-amber-700"><AlertTriangle className="h-4 w-4" />No consent to store this person's CV is recorded.</p>}
       {cvStatus(expert, data.expertFiles) === 'old' && <p className="text-sm text-amber-700">The CV is more than 12 months old. Ask for an updated one.</p>}
       {overlapping(history) && <p className="text-sm text-amber-700">This person is proposed on more than one running bid.</p>}
+
+      {expert.summary && <Block title="Executive summary" icon={FileText}><p className="whitespace-pre-wrap">{expert.summary}</p></Block>}
 
       <Block title="Profile" icon={IdCard}>
         <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
@@ -215,6 +225,7 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
         <p className="text-muted-foreground">Built from this record. Check the donor's current template before submitting.</p>
         <Input aria-label="Position on the tender" placeholder="Position on the tender (optional)" value={position} onChange={e => setPosition(e.target.value)} />
         {canEdit && dob && <label className="flex items-center gap-2"><input type="checkbox" checked={withDob} onChange={e => setWithDob(e.target.checked)} />Include date of birth</label>}
+        {photo && <label className="flex items-center gap-2"><input type="checkbox" checked={withPhoto} onChange={e => setWithPhoto(e.target.checked)} />Include photo (some donors do not allow one)</label>}
         <ReportExportGate resource="crm">
           <div className="flex flex-wrap gap-2">
             <ActionButton variant="outline" onClick={() => cv('world_bank')} data-testid="button-export-cv-world-bank"><FileText className="mr-1 h-4 w-4" />World Bank style</ActionButton>
@@ -226,6 +237,19 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
   );
 }
 
+/** The photo as Word needs it, sized to fit a passport-style box. */
+async function loadPhoto(path: string): Promise<CvPhoto | null> {
+  try {
+    const { data: blob, error } = await db.storage.from('bd-experts').download(path);
+    if (error) return null;
+    const image = await createImageBitmap(blob);
+    const scale = Math.min(110 / image.width, 140 / image.height);
+    return { data: await blob.arrayBuffer(), type: blob.type === 'image/png' ? 'png' : 'jpg', width: Math.round(image.width * scale), height: Math.round(image.height * scale) };
+  } catch {
+    return null;
+  }
+}
+
 function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Expert | null; onBack: () => void; saved: (id: string) => Promise<void> }) {
   const { toast } = useToast();
   const [v, setV] = useState<Partial<Expert>>(expert ?? BLANK);
@@ -233,13 +257,37 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
   const [saving, setSaving] = useState(false);
   const set = (patch: Partial<Expert>) => setV(x => ({ ...x, ...patch }));
   const similar = duplicatesOf(v, data.experts ?? []);
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  const current = expert ? latestPhoto(expert.id, data.expertFiles) : null;
+  const required = data.config.expert_required;
+  const mark = (key: string, label: string) => (required.includes(key) || key === 'full_name' ? `${label} *` : label);
+  const pickPhoto = (file?: File) => {
+    if (!file) return;
+    if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      return void toast({ title: 'Choose a JPG or PNG photo under 5 MB', variant: 'destructive' });
+    }
+    setPhoto({ file, url: URL.createObjectURL(file) });
+  };
+  const savePhoto = async (id: string, file: File) => {
+    const path = `${id}/${Date.now()}__photo.${file.type === 'image/png' ? 'png' : 'jpg'}`;
+    const stored = await db.storage.from('bd-experts').upload(path, file, { contentType: file.type });
+    if (stored.error) return stored.error.message as string;
+    const { error } = await db.from('bd_expert_files').insert({ expert_id: id, kind: 'photo', path, name: file.name });
+    if (error) { await db.storage.from('bd-experts').remove([path]); return error.message as string; }
+    // Only the newest photo is kept
+    const old = data.expertFiles.filter(f => f.expert_id === id && f.kind === 'photo');
+    if (old.length && !(await db.storage.from('bd-experts').remove(old.map(f => f.path))).error) {
+      for (const f of old) await db.from('bd_expert_files').delete().eq('id', f.id);
+    }
+    return null;
+  };
   const [imported, setImported] = useState<{ file: string; warnings: string[] } | null>(null);
   const [reading, setReading] = useState(false);
   const getTemplate = async () => {
     try {
       // Dated, so a new download is not mistaken for an older copy
       const file = `PACT_expert_template_${todayIso()}_${new Date().toTimeString().slice(0, 5).replace(':', '')}.xlsx`;
-      await downloadBook(await buildExpertTemplate(), file);
+      await downloadBook(await buildExpertTemplate(required), file);
       toast({ title: 'Template downloaded', description: `Look in your Downloads folder for ${file}.`, variant: 'success' });
     } catch (e) {
       toast({ title: 'Could not create the template', description: (e as Error).message, variant: 'destructive' });
@@ -264,22 +312,31 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
     }
   };
   const field = (key: keyof Expert, label: string, type = 'text') => (
-    <label className="block space-y-1 text-xs font-medium">{label}
+    <label className="block space-y-1 text-xs font-medium">{mark(key, label)}
       <Input type={type} value={(v[key] as string | number) ?? ''} onChange={e => set({ [key]: e.target.value === '' ? null : type === 'number' ? Number(e.target.value) : e.target.value })} />
     </label>
   );
-  const long = (key: 'specialisations' | 'qualifications' | 'countries' | 'memberships', label: string) => (
-    <label className="block space-y-1 text-xs font-medium">{label}<Textarea rows={2} value={v[key] ?? ''} onChange={e => set({ [key]: e.target.value })} /></label>
+  const long = (key: 'summary' | 'specialisations' | 'qualifications' | 'countries' | 'memberships' | 'training' | 'computer_skills' | 'publications' | 'referees', label: string, rows = 2) => (
+    <label className="block space-y-1 text-xs font-medium">{mark(key, label)}<Textarea rows={rows} value={v[key] ?? ''} onChange={e => set({ [key]: e.target.value })} /></label>
   );
 
   const save = async () => {
     if (!v.full_name?.trim()) return toast({ title: 'A name is required', variant: 'destructive' });
+    const missing = missingExpertFields({ ...v, dob, photo: !!(photo || current) }, required);
+    if (missing.length) return toast({ title: 'Required fields are empty', description: missing.join(', '), variant: 'destructive' });
+    // Without the new SQL file these would be dropped without any message
+    if (photo || v.summary || v.training || v.computer_skills || v.publications || v.referees) {
+      const check = await db.from('bd_experts').select('summary').limit(1);
+      if (check.error) return toast({ title: 'Not saved', description: 'Run supabase/migrations/20270107_bd_expert_details.sql in Supabase first, then save again.', variant: 'destructive' });
+    }
     if (similar.length && !confirm(`This looks like ${similar.map(s => s.full_name).join(', ')}, already in the database. Save anyway?`)) return;
     setSaving(true);
     const { data: id, error } = await db.rpc('bd_save_expert', { p_expert: v, p_id: expert?.id ?? null, p_expected: expert?.updated_at ?? null, p_dob: dob || null });
+    if (error) { setSaving(false); return toast({ title: 'Not saved', description: error.message, variant: 'destructive' }); }
+    const photoError = photo ? await savePhoto(id, photo.file) : null;
     setSaving(false);
-    if (error) return toast({ title: 'Not saved', description: error.message, variant: 'destructive' });
-    toast({ title: 'Expert saved', variant: 'success' });
+    if (photoError) toast({ title: 'Expert saved, but not the photo', description: `${photoError}. Open the expert, press Edit and add it again.`, variant: 'destructive' });
+    else toast({ title: 'Expert saved', variant: 'success' });
     await saved(id);
   };
 
@@ -307,9 +364,20 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
       )}
       {similar.length > 0 && <p className="flex items-center gap-1 text-sm text-amber-700"><AlertTriangle className="h-4 w-4" />Possible duplicate: {similar.map(s => s.full_name).join(', ')}</p>}
       <Block title="Identity and relationship" icon={IdCard}>
+        <div className="flex items-center gap-3">
+          <ExpertPhoto name={v.full_name ?? ''} path={current?.path} src={photo?.url} className="h-24 w-20" />
+          <div className="space-y-1">
+            <p className="text-xs font-medium">{mark('photo', 'Passport photo')}</p>
+            <label className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium underline">
+              <Upload className="h-4 w-4" />{photo || current ? 'Change photo' : 'Upload photo'}
+              <input type="file" aria-label="Passport photo" accept="image/jpeg,image/png" className="sr-only" onChange={e => { pickPhoto(e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+            <p className="text-xs text-muted-foreground">Passport-size picture of the face. JPG or PNG, up to 5 MB.</p>
+          </div>
+        </div>
         <div className="grid gap-3 md:grid-cols-3">
           {field('full_name', 'Full name')}{field('email', 'Email', 'email')}{field('phone', 'Phone')}{field('nationality', 'Nationality')}{field('residence', 'Country of residence')}
-          <label className="block space-y-1 text-xs font-medium">Date of birth (optional, restricted)<Input type="date" value={dob} onChange={e => setDob(e.target.value)} /></label>
+          <label className="block space-y-1 text-xs font-medium">{mark('dob', 'Date of birth (restricted)')}<Input type="date" value={dob} onChange={e => setDob(e.target.value)} /></label>
           <label className="block space-y-1 text-xs font-medium">Relationship
             <select className={`${select} w-full`} value={v.relationship} onChange={e => set({ relationship: e.target.value as Expert['relationship'] })}>
               {Object.entries(RELATIONSHIPS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -318,16 +386,20 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
           {field('partner_firm', 'Partner firm')}{field('consent_on', 'Consent to store CV, given on', 'date')}{field('consent_note', 'How consent was given')}
         </div>
       </Block>
+      <Block title="Executive summary" icon={FileText}>
+        {long('summary', 'A short profile: experience, strengths and fit', 5)}
+      </Block>
       <Block title="Skills" icon={Wrench}>
         <div className="grid gap-3 md:grid-cols-2">
           {field('profession', 'Profession')}{field('years_experience', 'Years of experience', 'number')}
           {long('specialisations', 'Specialisations')}{long('qualifications', 'Key qualifications')}{long('countries', 'Countries worked in')}{long('memberships', 'Professional memberships')}
+          {long('training', 'Training and certificates')}{long('computer_skills', 'Computer and other skills')}{long('publications', 'Publications')}{long('referees', 'References (name, position, contact)')}
         </div>
       </Block>
       {EXPERT_LISTS.map(({ key, title, columns }) => {
         const rows: Row[] = v[key] ?? [];
         return (
-          <Block key={key} title={title} icon={key === 'employment' ? Briefcase : GraduationCap}>
+          <Block key={key} title={mark(key, title)} icon={key === 'employment' ? Briefcase : GraduationCap}>
             {rows.map((r, i) => (
               <div key={i} className="flex flex-wrap items-start gap-2 md:flex-nowrap">
                 {columns.map(([col, label, type]) => (

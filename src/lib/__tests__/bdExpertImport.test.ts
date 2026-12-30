@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import { buildExpertTemplate, readExpertTemplate } from '../bd/expertTemplate';
+import { missingExpertFields } from '../bd/settings';
 
 async function roundTrip(fill: (sheet: ExcelJS.Worksheet, at: (label: string) => number) => void) {
   const book = await buildExpertTemplate();
@@ -47,5 +48,22 @@ describe('expert Excel template', () => {
     const result = await roundTrip((sheet, at) => { sheet.getCell(at('Years of experience'), 2).value = 'many'; });
     expect(result.warnings).toHaveLength(2);
     expect(() => readExpertTemplate(new ExcelJS.Workbook())).toThrow('not the expert template');
+  });
+});
+
+describe('required expert fields', () => {
+  it('lists only the ticked fields that are empty', () => {
+    const required = ['photo', 'summary', 'education', 'years_experience'];
+    expect(missingExpertFields({ photo: false, summary: ' ', education: [{}], years_experience: 0 }, required))
+      .toEqual(['Passport photo', 'Executive summary', 'Education']);
+  });
+
+  it('marks them in the template and still reads it back', async () => {
+    const book = await buildExpertTemplate(['summary', 'education']);
+    const sheet = book.getWorksheet('New expert')!;
+    let summary = 0;
+    sheet.eachRow((row, n) => { if (row.getCell(1).value === 'Executive summary *') summary = n; });
+    sheet.getCell(summary, 2).value = 'Short profile';
+    expect(readExpertTemplate(book).expert.summary).toBe('Short profile');
   });
 });

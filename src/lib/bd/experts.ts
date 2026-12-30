@@ -5,9 +5,10 @@ export interface Expert {
   profession?: string | null; specialisations?: string | null; years_experience?: number | null; qualifications?: string | null;
   countries?: string | null; memberships?: string | null; languages: Row[]; education: Row[]; employment: Row[]; assignments: Row[];
   relationship: 'staff' | 'consortium' | 'external'; partner_firm?: string | null; consent_on?: string | null; consent_note?: string | null;
+  summary?: string | null; training?: string | null; computer_skills?: string | null; publications?: string | null; referees?: string | null;
   updated_at?: string;
 }
-export interface ExpertFile { id: string; expert_id: string; kind: 'cv' | 'certificate' | 'letter'; path: string; name: string; uploaded_at: string }
+export interface ExpertFile { id: string; expert_id: string; kind: 'cv' | 'certificate' | 'letter' | 'photo'; path: string; name: string; uploaded_at: string }
 export const RELATIONSHIPS = { staff: 'PACT staff', consortium: 'Consortium', external: 'External' } as const;
 export const SYSTEM_CV = 'CV created in PACT';
 /** The repeating tables on an expert record: columns are [key, label, input type]. */
@@ -49,6 +50,9 @@ export function duplicatesOf(candidate: Partial<Expert>, experts: Expert[]): Exp
   return experts.filter(e => e.id !== candidate.id && (
     (!!name && words(e.full_name) === name) || (!!email && e.email?.trim().toLowerCase() === email) || (phone.length >= 7 && digits(e.phone) === phone)));
 }
+
+export const latestPhoto = (expertId: string, files: ExpertFile[]) =>
+  files.filter(f => f.expert_id === expertId && f.kind === 'photo').sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at))[0] ?? null;
 
 /** Newest uploaded CV, or null when none has been uploaded. */
 export const latestCv = (expertId: string, files: ExpertFile[]) =>

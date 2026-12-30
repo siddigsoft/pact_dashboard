@@ -21,18 +21,25 @@ const IDENTITY: Field[] = [
   { id: 'consent_note', label: 'How consent was given' },
 ];
 const SKILLS: Field[] = [
+  { id: 'summary', label: 'Executive summary', kind: 'long' },
   { id: 'profession', label: 'Profession' },
   { id: 'years_experience', label: 'Years of experience', kind: 'number', help: 'Whole number' },
   { id: 'specialisations', label: 'Specialisations', kind: 'long' },
   { id: 'qualifications', label: 'Key qualifications', kind: 'long' },
   { id: 'countries', label: 'Countries worked in', kind: 'long' },
   { id: 'memberships', label: 'Professional memberships', kind: 'long' },
+  { id: 'training', label: 'Training and certificates', kind: 'long' },
+  { id: 'computer_skills', label: 'Computer and other skills', kind: 'long' },
+  { id: 'publications', label: 'Publications', kind: 'long' },
+  { id: 'referees', label: 'References', kind: 'long' },
 ];
 const FIELD_SECTIONS = [{ title: 'Identity and relationship', fields: IDENTITY }, { title: 'Skills', fields: SKILLS }];
 const ROWS = { languages: 5, education: 5, employment: 10, assignments: 10 };
 const WIDE = 6;
 
-export async function buildExpertTemplate(): Promise<Workbook> {
+export async function buildExpertTemplate(required: string[] = []): Promise<Workbook> {
+  const needed = new Set(['full_name', ...required]);
+  const star = (id: string, label: string) => (needed.has(id) ? `${label} *` : label);
   const { default: ExcelJS } = await import('exceljs');
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet(SHEET, { pageSetup: { orientation: 'landscape', paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
@@ -59,14 +66,14 @@ export async function buildExpertTemplate(): Promise<Workbook> {
   };
 
   banner('PACT BD Pipeline: new expert', 28, NAVY, undefined, 16);
-  banner('One file is for one expert. Fill the yellow cells; fields marked * are required; leave empty what you do not know. Then in BD Pipeline open Experts, press New expert, Import from Excel, check the form and press Save expert. Keep the headings and first-column labels as they are.', 34, 'FF667085');
+  banner('One file is for one expert. Fill the yellow cells; fields marked * are required; leave empty what you do not know. Add the passport photo on the form in the app, not here. Then in BD Pipeline open Experts, press New expert, Import from Excel, check the form and press Save expert. Keep the headings and first-column labels as they are.', 34, 'FF667085');
   sheet.views = [{ state: 'frozen', ySplit: 2 }];
 
   for (const s of FIELD_SECTIONS) {
     section(s.title);
     for (const f of s.fields) {
-      const row = sheet.addRow([f.id === 'full_name' ? `${f.label} *` : f.label]);
-      row.getCell(1).font = { bold: true, color: { argb: f.id === 'full_name' ? 'FFB42318' : 'FF000000' } };
+      const row = sheet.addRow([star(f.id, f.label)]);
+      row.getCell(1).font = { bold: true, color: { argb: needed.has(f.id) ? 'FFB42318' : 'FF000000' } };
       row.getCell(1).alignment = { vertical: 'top', wrapText: true };
       const cell = input(row, 2);
       if (f.kind === 'long') { sheet.mergeCells(row.number, 2, row.number, WIDE); row.height = 60; continue; }
@@ -85,7 +92,7 @@ export async function buildExpertTemplate(): Promise<Workbook> {
   }
 
   for (const t of EXPERT_LISTS) {
-    section(t.title);
+    section(star(t.key, t.title));
     const head = sheet.addRow(t.columns.map(([, label, type]) => (type === 'month' ? `${label.replace(/ \(.*/, '')} (yyyy-mm)` : label)));
     t.columns.forEach((_, i) => {
       const cell = head.getCell(i + 1);

@@ -40,6 +40,8 @@ export interface BdConfig {
   away: string[];
   /** Extra fields an administrator wants filled before a bid goes to Go/No-Go (ids from OPTIONAL_FIELDS). */
   required: string[];
+  /** Fields that must be filled when an expert is saved (ids from EXPERT_FIELDS). The name always is. */
+  expert_required: string[];
 }
 
 /** Always required: the name to save a draft, the rest to send for Go/No-Go. */
@@ -52,6 +54,23 @@ export const OPTIONAL_FIELDS: [string, string][] = [
   ['about', 'About the project'], ['purpose', 'Assignment purpose and objective'], ['rationale', 'Project rationale and objective'], ['sow', 'Scope of work'],
   ['experts', 'Key experts'], ['support', 'Supporting roles'], ['deliverables', 'Deliverables'], ['partners', 'Consortium partners'], ['writing', 'Writing plan'],
 ];
+
+export const EXPERT_FIELDS: [string, string][] = [
+  ['photo', 'Passport photo'], ['summary', 'Executive summary'], ['email', 'Email'], ['phone', 'Phone'], ['nationality', 'Nationality'],
+  ['residence', 'Country of residence'], ['dob', 'Date of birth'], ['consent_on', 'Consent to store CV'], ['profession', 'Profession'],
+  ['years_experience', 'Years of experience'], ['specialisations', 'Specialisations'], ['qualifications', 'Key qualifications'],
+  ['countries', 'Countries worked in'], ['memberships', 'Professional memberships'], ['training', 'Training and certificates'],
+  ['computer_skills', 'Computer and other skills'], ['publications', 'Publications'], ['referees', 'References'],
+  ['languages', 'Languages'], ['education', 'Education'], ['employment', 'Employment record'], ['assignments', 'Relevant assignments'],
+];
+
+/** Labels of the required expert fields that are still empty. */
+export function missingExpertFields(values: object, required: string[]): string[] {
+  const v = values as Record<string, unknown>;
+  const empty = (x: unknown) => x === null || x === undefined || x === false
+    || (Array.isArray(x) ? !x.some(r => Object.values(r as object).some(Boolean)) : !String(x).trim());
+  return EXPERT_FIELDS.filter(([id]) => required.includes(id) && empty(v[id])).map(([, label]) => label);
+}
 
 /** Labels of the administrator's required fields that are still empty. */
 export function missingRequired(bid: object, config: BdConfig): string[] {
@@ -109,6 +128,7 @@ export const DEFAULT_BD_CONFIG: BdConfig = {
   },
   away: [],
   required: [],
+  expert_required: [],
 };
 
 /** Saved settings win; anything not saved yet takes the approved default. */
@@ -125,6 +145,7 @@ export function mergeBdConfig(saved: Partial<BdConfig> | null | undefined): BdCo
     templates: s.templates ?? {},
     away: s.away ?? [],
     required: s.required ?? [],
+    expert_required: s.expert_required ?? [],
   };
 }
 

@@ -8,7 +8,7 @@ import { ActionButton, LoadingBar, Panel, ScreenSkeleton } from '@/components/bd
 import { useToast } from '@/hooks/use-toast';
 import { useAuthorization } from '@/hooks/use-authorization';
 import {
-  BD_ROLES, OPTIONAL_FIELDS, bdConfigErrors, bdPeopleWarnings, criteriaFor, mergeBdConfig, scheduleFor,
+  BD_ROLES, EXPERT_FIELDS, OPTIONAL_FIELDS, bdConfigErrors, bdPeopleWarnings, criteriaFor, mergeBdConfig, scheduleFor,
   type BdConfig, type BdMember, type BdRole, type BdTemplate,
 } from '@/lib/bd/settings';
 
@@ -367,6 +367,19 @@ export default function BdPipelineSettings({ onSaved }: { onSaved?: () => void }
             <label key={id} className="flex items-center gap-2 text-xs">
               <input type="checkbox" checked={config.required.includes(id)}
                 onChange={e => change({ required: e.target.checked ? [...config.required, id] : config.required.filter(x => x !== id) })} />
+              {label}
+            </label>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Required expert fields" icon={Asterisk}
+        help="Full name is always required. Tick any other field that must be filled before an expert can be saved. These are also marked * in the expert Excel template.">
+        <div className="grid gap-2 sm:grid-cols-3">
+          {EXPERT_FIELDS.map(([id, label]) => (
+            <label key={id} className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={config.expert_required.includes(id)}
+                onChange={e => change({ expert_required: e.target.checked ? [...config.expert_required, id] : config.expert_required.filter(x => x !== id) })} />
               {label}
             </label>
           ))}
