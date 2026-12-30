@@ -6,7 +6,7 @@ import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-const ReportExportGate = ({ children }: any) => <>{children}</>;
+import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import { useToast } from '@/hooks/use-toast';
 import { bidHealth, deadlineLocal, goLabel, money, statusLabel, todayIso, type Bid } from '@/lib/bd/bids';
 import { involves, resultsBy, stageDurations, workload, type ActivityRow } from '@/lib/bd/reports';
@@ -28,7 +28,7 @@ function Panel({ title, children }: { title: string; children: React.ReactNode }
 
 export function Reports({ data, open }: { data: BdData; open: (id: string) => void }) {
   const { toast } = useToast();
-  const [view, setView] = useState<(typeof VIEWS)[number][0]>(new URLSearchParams(location.search).get('v') as any || 'board');
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>('board');
   const [f, setF] = useState({ from: '', to: '', category: '', client_name: '', country: '', priority: '', person: '' });
   const [month, setMonth] = useState(() => todayIso().slice(0, 7));
   const [withTasks, setWithTasks] = useState(true);
