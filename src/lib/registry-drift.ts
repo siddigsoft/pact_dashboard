@@ -33,6 +33,8 @@ const EXCLUDED_SLUGS = new Set([
   // Legacy pages already superseded by hub entries
   'finance', // legacy, covered by finance-hub
   'page-access', 'permissions-management', // redirect to /role-management
+  // Admin-only settings enforced by the database; no grantable actions yet
+  'bd-pipeline',
 ]);
 
 /**

@@ -1,0 +1,110 @@
+/** BD Pipeline settings: shape, defaults from the approved plan, and checks. */
+
+export const BD_ROLES = {
+  bd_lead: 'BD lead',
+  bd_member: 'BD members',
+  approver_single: 'Single approver',
+  approver_single_backup: 'Single approver backup',
+  approver_business: 'Business or technical lead',
+  approver_business_backup: 'Business or technical backup',
+  approver_executive: 'Executive or finance lead',
+  approver_executive_backup: 'Executive or finance backup',
+  final_signer: 'Final signer (Director, CEO or COO)',
+  owner_technical: 'Technical and M&E',
+  owner_operations: 'Operations',
+  owner_hr: 'HR',
+  owner_ict: 'ICT',
+  owner_finance: 'Finance',
+  owner_compliance: 'Compliance',
+} as const;
+
+export type BdRole = keyof typeof BD_ROLES;
+export interface BdMember { role: BdRole; user_id: string }
+
+export interface BdConfig {
+  approvals: {
+    response_hours: number; short_response_hours: number; short_deadline_days: number;
+    budget_threshold: number | null; currency: string;
+  };
+  scoring: { criteria: { label: string; weight: number }[]; green: number; amber: number };
+  calendar: { weekend: number[]; holidays: string[]; weekend_work_days: number };
+  schedule: { name: string; owner: BdRole; days_before: number }[];
+  health: { red_days: number; amber_days: number; amber_task_days: number };
+  lists: { categories: string[]; priorities: string[]; referrals: string[] };
+  away: string[];
+}
+
+export const DEFAULT_BD_CONFIG: BdConfig = {
+  approvals: { response_hours: 48, short_response_hours: 24, short_deadline_days: 14, budget_threshold: null, currency: 'USD' },
+  scoring: {
+    criteria: [
+      { label: 'Within targeted geographical scope?', weight: 20 },
+      { label: 'Within core competencies?', weight: 30 },
+      { label: 'Resources available (money and people)?', weight: 30 },
+      { label: 'Budget threshold or strategic importance?', weight: 20 },
+    ],
+    green: 75,
+    amber: 50,
+  },
+  calendar: { weekend: [6, 0], holidays: [], weekend_work_days: 7 },
+  schedule: [
+    { name: 'Kickoff, scope and writing calendar', owner: 'bd_lead', days_before: 12 },
+    { name: 'Technical narrative and M&E design', owner: 'owner_technical', days_before: 9 },
+    { name: 'Staffing, level of effort and field plan', owner: 'owner_operations', days_before: 8 },
+    { name: 'Budget and pricing', owner: 'owner_finance', days_before: 6 },
+    { name: 'Safeguarding and compliance', owner: 'owner_compliance', days_before: 5 },
+    { name: 'Red-team quality check', owner: 'bd_lead', days_before: 4 },
+    { name: 'Final sign-off', owner: 'final_signer', days_before: 3 },
+    { name: 'Submission', owner: 'bd_lead', days_before: 2 },
+  ],
+  health: { red_days: 3, amber_days: 7, amber_task_days: 2 },
+  lists: {
+    categories: ['EOI', 'RFP', 'Tender', 'ITB', 'RFQ'],
+    priorities: ['High', 'Mid', 'Low'],
+    referrals: ['Portal or advert', 'Tender alert service', 'Client', 'AB member or core expert', 'Consortium partner',
+      'PACT concept note', 'PACT in-house project', 'PACT staff'],
+  },
+  away: [],
+};
+
+/** Saved settings win; anything not saved yet takes the approved default. */
+export function mergeBdConfig(saved: Partial<BdConfig> | null | undefined): BdConfig {
+  const d = DEFAULT_BD_CONFIG;
+  const s = saved ?? {};
+  return {
+    approvals: { ...d.approvals, ...s.approvals },
+    scoring: { ...d.scoring, ...s.scoring },
+    calendar: { ...d.calendar, ...s.calendar },
+    schedule: s.schedule ?? d.schedule,
+    health: { ...d.health, ...s.health },
+    lists: { ...d.lists, ...s.lists },
+    away: s.away ?? [],
+  };
+}
+
+/** Problems that stop saving. */
+export function bdConfigErrors(c: BdConfig): string[] {
+  const errors: string[] = [];
+  const total = c.scoring.criteria.reduce((sum, x) => sum + x.weight, 0);
+  if (total !== 100) errors.push(`Score weights add up to ${total}, not 100.`);
+  if (c.scoring.criteria.some(x => !x.label.trim() || x.weight < 0)) errors.push('Every check needs a question and a weight of 0 or more.');
+  if (!(c.scoring.amber > 0 && c.scoring.amber < c.scoring.green && c.scoring.green <= 100)) errors.push('Amber must be above 0 and below Green; Green at most 100.');
+  const { response_hours, short_response_hours, short_deadline_days, budget_threshold } = c.approvals;
+  if (!(response_hours > 0 && short_response_hours > 0 && short_deadline_days > 0)) errors.push('Response times and short deadline must be above 0.');
+  if (budget_threshold !== null && !(budget_threshold >= 0)) errors.push('Budget threshold cannot be negative.');
+  if (c.calendar.weekend.length >= 7) errors.push('At least one day must be a working day.');
+  if (c.schedule.some(t => !t.name.trim() || t.days_before < 0)) errors.push('Every task needs a name and days of 0 or more.');
+  return errors;
+}
+
+/** Gaps worth knowing about; saving is still allowed. */
+export function bdPeopleWarnings(members: BdMember[]): string[] {
+  const of = (role: BdRole) => members.filter(m => m.role === role).map(m => m.user_id);
+  const needed: BdRole[] = ['bd_lead', 'approver_single', 'approver_single_backup', 'approver_business', 'approver_executive', 'final_signer'];
+  const warnings = needed.filter(r => of(r).length === 0).map(r => `${BD_ROLES[r]} is not chosen.`);
+  for (const role of ['approver_single', 'approver_business', 'approver_executive'] as const) {
+    if (of(role).some(id => of(`${role}_backup`).includes(id))) warnings.push(`${BD_ROLES[role]} and backup are the same person.`);
+  }
+  if (of('approver_business').some(id => of('approver_executive').includes(id))) warnings.push('The two approvers for large bids are the same person.');
+  return warnings;
+}

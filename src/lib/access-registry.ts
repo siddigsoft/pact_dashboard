@@ -277,6 +277,8 @@ export const PAGE_DEFS: PageDef[] = [
   // ── CRM ───────────────────────────────────────────────────────────────────
   { slug:'crm',                 label:'CRM Hub',                path:'/crm',                    icon:Handshake, group:'CRM',
     roles:['superAdmin','admin','fom','projectManager','countryDirector','seniorOperationsLead'] },
+  { slug:'bd-pipeline',         label:'BD Pipeline',            path:'/bd-pipeline',            icon:Handshake, group:'CRM',
+    roles:['superAdmin','admin'] },
 
   // ── Analytics & Reports ───────────────────────────────────────────────────
   { slug:'analytics-hub',       label:'Analytics Hub',          path:'/analytics',              icon:BarChart3, group:'Analytics',

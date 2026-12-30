@@ -1,0 +1,327 @@
+import { useEffect, useState } from 'react';
+import { Loader2, Plus, Save, Trash2, X } from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useToast } from '@/hooks/use-toast';
+import { useAuthorization } from '@/hooks/use-authorization';
+import {
+  BD_ROLES, bdConfigErrors, bdPeopleWarnings, mergeBdConfig,
+  type BdConfig, type BdMember, type BdRole,
+} from '@/lib/bd/settings';
+
+interface Person { id: string; name: string }
+interface LogRow { id: number; changed_at: string; changed_by: string | null }
+
+// The generated database types do not include the BD tables yet
+const db = supabase as any;
+
+const APPROVER_ROLES: BdRole[] = ['approver_single', 'approver_business', 'approver_executive'];
+const OWNER_ROLES: BdRole[] = ['owner_technical', 'owner_operations', 'owner_hr', 'owner_ict', 'owner_finance', 'owner_compliance'];
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm';
+
+function Section({ title, help, children }: { title: string; help?: string; children: React.ReactNode }) {
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">{title}</CardTitle>
+        {help && <p className="text-xs text-muted-foreground">{help}</p>}
+      </CardHeader>
+      <CardContent className="space-y-3">{children}</CardContent>
+    </Card>
+  );
+}
+
+function Num({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
+  return (
+    <label className="block text-xs font-medium space-y-1">
+      {label}
+      <Input type="number" min={0} value={value} onChange={e => onChange(Number(e.target.value))} />
+    </label>
+  );
+}
+
+export default function BdPipelineSettings() {
+  const { toast } = useToast();
+  const { isSuperAdmin, hasAnyRole } = useAuthorization();
+  const isAdmin = isSuperAdmin() || hasAnyRole(['admin', 'Admin']);
+  const [config, setConfig] = useState<BdConfig | null>(null);
+  const [members, setMembers] = useState<BdMember[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [log, setLog] = useState<LogRow[]>([]);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  const load = async () => {
+    setProblem(null);
+    const [settings, roles, profiles, history] = await Promise.all([
+      db.from('bd_settings').select('config, updated_at').eq('id', 1).maybeSingle(),
+      db.from('bd_role_members').select('role, user_id'),
+      db.from('profiles').select('id, full_name, email').order('full_name'),
+      db.from('bd_settings_log').select('id, changed_at, changed_by').order('id', { ascending: false }).limit(10),
+    ]);
+    const error = settings.error ?? roles.error ?? profiles.error ?? history.error;
+    if (error) {
+      setProblem(/bd_/.test(error.message) && /not find|does not exist|schema cache/i.test(error.message)
+        ? 'The database is not ready. Run supabase/migrations/20261230_bd_settings.sql in Supabase, then reload.'
+        : error.message);
+      return;
+    }
+    setConfig(mergeBdConfig(settings.data?.config));
+    setUpdatedAt(settings.data?.updated_at ?? null);
+    setMembers(roles.data ?? []);
+    setPeople((profiles.data ?? []).map((p: any) => ({ id: p.id, name: p.full_name || p.email || p.id })));
+    setLog(history.data ?? []);
+    setDirty(false);
+  };
+
+  useEffect(() => { if (isAdmin) void load(); }, [isAdmin]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!isAdmin) return <p className="p-6 text-sm">Only administrators can change BD Pipeline settings.</p>;
+  if (problem) return (
+    <div className="p-6 space-y-3">
+      <p className="text-sm text-destructive">{problem}</p>
+      <Button type="button" variant="outline" onClick={() => void load()}>Reload</Button>
+    </div>
+  );
+  if (!config) return <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
+
+  const nameOf = (id: string | null) => people.find(p => p.id === id)?.name ?? 'Unknown user';
+  const change = (patch: Partial<BdConfig>) => { setConfig({ ...config, ...patch }); setDirty(true); };
+  const ids = (role: BdRole) => members.filter(m => m.role === role).map(m => m.user_id);
+  const setRole = (role: BdRole, userIds: string[]) => {
+    setMembers([...members.filter(m => m.role !== role), ...userIds.map(user_id => ({ role, user_id }))]);
+    setDirty(true);
+  };
+  const errors = bdConfigErrors(config);
+  const warnings = bdPeopleWarnings(members);
+
+  const save = async () => {
+    setSaving(true);
+    const { data, error } = await db.rpc('bd_save_settings', { p_config: config, p_members: members, p_expected: updatedAt });
+    setSaving(false);
+    if (error) {
+      toast({ title: 'Settings not saved', description: error.message, variant: 'destructive' });
+      return;
+    }
+    setUpdatedAt(data);
+    toast({ title: 'Settings saved' });
+    void load();
+  };
+
+  const options = (exclude: string[] = []) =>
+    people.filter(p => !exclude.includes(p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>);
+
+  const onePerson = (role: BdRole) => (
+    <div key={role} className="space-y-1">
+      <label className="block text-xs font-medium">
+        {BD_ROLES[role]}
+        <select className={selectClass} value={ids(role)[0] ?? ''} onChange={e => setRole(role, e.target.value ? [e.target.value] : [])}>
+          <option value="">Not chosen</option>
+          {options()}
+        </select>
+      </label>
+      {role.startsWith('approver') && ids(role)[0] && (
+        <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={config.away.includes(ids(role)[0])}
+            onChange={e => change({ away: e.target.checked ? [...config.away, ids(role)[0]] : config.away.filter(x => x !== ids(role)[0]) })}
+          />
+          Out of office
+        </label>
+      )}
+    </div>
+  );
+
+  const manyPeople = (role: BdRole) => (
+    <div key={role} className="space-y-1">
+      <label className="block text-xs font-medium">
+        {BD_ROLES[role]}
+        <select className={selectClass} value="" onChange={e => e.target.value && setRole(role, [...ids(role), e.target.value])}>
+          <option value="">Add a person…</option>
+          {options(ids(role))}
+        </select>
+      </label>
+      <div className="flex flex-wrap gap-1.5">
+        {ids(role).map(id => (
+          <span key={id} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs">
+            {nameOf(id)}
+            <button type="button" aria-label={`Remove ${nameOf(id)}`} onClick={() => setRole(role, ids(role).filter(x => x !== id))}>
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+
+  const { approvals: a, scoring, calendar, schedule, health, lists } = config;
+
+  return (
+    <div className="p-4 md:p-6 space-y-4 max-w-5xl mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">BD Pipeline settings</h1>
+          <p className="text-sm text-muted-foreground">
+            {updatedAt ? 'Changes apply to new decisions and tasks.' : 'Nothing saved yet. The approved defaults are filled in.'}
+          </p>
+        </div>
+        <Button type="button" onClick={() => void save()} disabled={saving || errors.length > 0 || (!dirty && !!updatedAt)}>
+          {saving ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Save className="h-4 w-4 mr-1" />} Save settings
+        </Button>
+      </div>
+
+      {errors.map(e => <p key={e} className="text-sm text-destructive">{e}</p>)}
+      {warnings.length > 0 && (
+        <ul className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 text-xs list-disc pl-7">
+          {warnings.map(w => <li key={w}>{w}</li>)}
+        </ul>
+      )}
+
+      <Section title="Approvers" help="One approval for Green, familiar bids. Two for large, new, Amber or Red bids. Nobody approves their own bid.">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {APPROVER_ROLES.flatMap(r => [onePerson(r), onePerson(`${r}_backup` as BdRole)])}
+          {onePerson('final_signer')}
+        </div>
+      </Section>
+
+      <Section title="BD team and task owners">
+        <div className="grid gap-3 sm:grid-cols-2">
+          {onePerson('bd_lead')}
+          {manyPeople('bd_member')}
+          {OWNER_ROLES.map(manyPeople)}
+        </div>
+      </Section>
+
+      <Section title="Approval rules" help="Leave the budget empty if budget should not require a second approval.">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Num label="Response time (hours)" value={a.response_hours} onChange={n => change({ approvals: { ...a, response_hours: n } })} />
+          <Num label="Response, short deadline (hours)" value={a.short_response_hours} onChange={n => change({ approvals: { ...a, short_response_hours: n } })} />
+          <Num label="Short deadline (days or fewer)" value={a.short_deadline_days} onChange={n => change({ approvals: { ...a, short_deadline_days: n } })} />
+          <label className="block text-xs font-medium space-y-1">
+            Budget needing two approvals
+            <Input type="number" min={0} placeholder="Optional" value={a.budget_threshold ?? ''}
+              onChange={e => change({ approvals: { ...a, budget_threshold: e.target.value === '' ? null : Number(e.target.value) } })} />
+          </label>
+          <label className="block text-xs font-medium space-y-1">
+            Currency
+            <Input value={a.currency} maxLength={3} onChange={e => change({ approvals: { ...a, currency: e.target.value.toUpperCase() } })} />
+          </label>
+        </div>
+      </Section>
+
+      <Section title="Default selection checks and score" help="The starting template. Weights must add up to 100.">
+        {scoring.criteria.map((c, i) => {
+          const set = (patch: Partial<typeof c>) =>
+            change({ scoring: { ...scoring, criteria: scoring.criteria.map((x, j) => (j === i ? { ...x, ...patch } : x)) } });
+          return (
+            <div key={i} className="flex gap-2">
+              <Input aria-label="Check question" value={c.label} onChange={e => set({ label: e.target.value })} />
+              <Input aria-label="Weight" type="number" min={0} className="w-24" value={c.weight} onChange={e => set({ weight: Number(e.target.value) })} />
+              <Button type="button" variant="ghost" size="icon" aria-label="Remove check"
+                onClick={() => change({ scoring: { ...scoring, criteria: scoring.criteria.filter((_, j) => j !== i) } })}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          );
+        })}
+        <Button type="button" variant="outline" size="sm"
+          onClick={() => change({ scoring: { ...scoring, criteria: [...scoring.criteria, { label: '', weight: 0 }] } })}>
+          <Plus className="h-4 w-4 mr-1" /> Add check
+        </Button>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Num label="Green from (score)" value={scoring.green} onChange={n => change({ scoring: { ...scoring, green: n } })} />
+          <Num label="Amber from (score); below is Red" value={scoring.amber} onChange={n => change({ scoring: { ...scoring, amber: n } })} />
+        </div>
+      </Section>
+
+      <Section title="Calendar">
+        <div className="flex flex-wrap gap-3 text-sm">
+          <span className="text-xs font-medium">Weekend days:</span>
+          {DAYS.map((day, i) => (
+            <label key={day} className="flex items-center gap-1 text-xs">
+              <input type="checkbox" checked={calendar.weekend.includes(i)}
+                onChange={e => change({ calendar: { ...calendar, weekend: e.target.checked ? [...calendar.weekend, i] : calendar.weekend.filter(d => d !== i) } })} />
+              {day}
+            </label>
+          ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-medium space-y-1">
+            Add a holiday
+            <Input type="date" value="" onChange={e => e.target.value && !calendar.holidays.includes(e.target.value)
+              && change({ calendar: { ...calendar, holidays: [...calendar.holidays, e.target.value].sort() } })} />
+          </label>
+          <Num label="Suggest weekend work when days left are at most" value={calendar.weekend_work_days}
+            onChange={n => change({ calendar: { ...calendar, weekend_work_days: n } })} />
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {calendar.holidays.map(h => (
+            <span key={h} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs">
+              {h}
+              <button type="button" aria-label={`Remove ${h}`} onClick={() => change({ calendar: { ...calendar, holidays: calendar.holidays.filter(x => x !== h) } })}>
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Default task schedule" help="Days before the donor deadline.">
+        {schedule.map((t, i) => {
+          const set = (patch: Partial<typeof t>) => change({ schedule: schedule.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
+          return (
+            <div key={i} className="flex flex-wrap sm:flex-nowrap gap-2">
+              <Input aria-label="Task name" value={t.name} onChange={e => set({ name: e.target.value })} />
+              <select aria-label="Task owner" className={`${selectClass} sm:w-64`} value={t.owner} onChange={e => set({ owner: e.target.value as BdRole })}>
+                {(Object.keys(BD_ROLES) as BdRole[]).map(r => <option key={r} value={r}>{BD_ROLES[r]}</option>)}
+              </select>
+              <Input aria-label="Days before deadline" type="number" min={0} className="w-20" value={t.days_before} onChange={e => set({ days_before: Number(e.target.value) })} />
+              <Button type="button" variant="ghost" size="icon" aria-label="Remove task" onClick={() => change({ schedule: schedule.filter((_, j) => j !== i) })}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          );
+        })}
+        <Button type="button" variant="outline" size="sm" onClick={() => change({ schedule: [...schedule, { name: '', owner: 'bd_lead', days_before: 2 }] })}>
+          <Plus className="h-4 w-4 mr-1" /> Add task
+        </Button>
+      </Section>
+
+      <Section title="Dashboard health">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Num label="Red: days left at most" value={health.red_days} onChange={n => change({ health: { ...health, red_days: n } })} />
+          <Num label="Amber: days left at most" value={health.amber_days} onChange={n => change({ health: { ...health, amber_days: n } })} />
+          <Num label="Amber: task due within (days)" value={health.amber_task_days} onChange={n => change({ health: { ...health, amber_task_days: n } })} />
+        </div>
+      </Section>
+
+      <Section title="Lists" help="One item per line.">
+        <div className="grid gap-3 sm:grid-cols-3">
+          {([['categories', 'Categories'], ['priorities', 'Priorities'], ['referrals', 'Referral sources']] as const).map(([key, label]) => (
+            <label key={key} className="block text-xs font-medium space-y-1">
+              {label}
+              <Textarea rows={8} value={lists[key].join('\n')}
+                onChange={e => change({ lists: { ...lists, [key]: e.target.value.split('\n') } })}
+                onBlur={() => change({ lists: { ...lists, [key]: lists[key].map(x => x.trim()).filter(Boolean) } })} />
+            </label>
+          ))}
+        </div>
+      </Section>
+
+      <Section title="Recent changes">
+        {log.length === 0 ? <p className="text-xs text-muted-foreground">No changes saved yet.</p> : (
+          <ul className="text-xs space-y-1">
+            {log.map(row => <li key={row.id}>{new Date(row.changed_at).toLocaleString()} · {nameOf(row.changed_by)}</li>)}
+          </ul>
+        )}
+      </Section>
+    </div>
+  );
+}

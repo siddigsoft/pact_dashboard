@@ -131,6 +131,7 @@ const ReconciliationDashboard = lazy(() => import('./pages/ReconciliationDashboa
 const QuestionnaireAnalytics = lazy(() => import('./pages/QuestionnaireAnalytics'));
 const DCTPDMDashboard = lazy(() => import('./pages/DCTPDMDashboard'));
 const DCTPDMPublicPage = lazy(() => import('./pages/DCTPDMPublicPage'));
+const BdPipelineSettings = lazy(() => import('@/pages/BdPipelineSettings'));
 const OdkFieldTeamCoverage = lazy(() => import('./pages/OdkFieldTeamCoverage'));
 const OdkPublicDashboardPage = lazy(() => import('./pages/OdkPublicDashboardPage'));
 const ExternalContributorPage = lazy(() => import('./pages/ExternalContributorPage'));
@@ -510,6 +511,7 @@ const AppRoutes = () => {
   <Route element={<AuthGuard><PageRouteGuard><MainLayout /></PageRouteGuard></AuthGuard>}>
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/odk-dashboard" element={<OdkFieldTeamCoverage />} />
+        <Route path="/bd-pipeline" element={<BdPipelineSettings />} />
         <Route path="/mmp" element={<MMP />} />
         <Route path="/mmp/upload" element={<MMPUpload />} />
         <Route path="/mmp/incentive-settings" element={<IncentiveSettingsPage />} />

@@ -563,6 +563,9 @@
     if (hasCrmAccess && !isHidden('/crm')) {
       crmItems.push({ id: 'crm-hub', title: 'CRM', url: '/crm', icon: Handshake, priority: 1, isPinned: isPinned('/crm') });
     }
+    if ((isSuperAdmin || isAdmin) && !isHidden('/bd-pipeline')) {
+      crmItems.push({ id: 'bd-pipeline', title: 'BD Pipeline', url: '/bd-pipeline', icon: Handshake, priority: 2, isPinned: isPinned('/bd-pipeline') });
+    }
     if (crmItems.length) groups.push({ id: 'crm-hub-group', label: 'Hub', order: 5.81, items: crmItems, parentGroup: 'crm' } as any);
 
     // â”€â”€ Surveys â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

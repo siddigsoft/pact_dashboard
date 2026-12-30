@@ -207,6 +207,8 @@ export const getWorkflowMenuGroups = (
   const crmItems: MenuGroup['items'] = [];
   if (!isHidden('/crm') && !isSMT && (isAdmin || isSuperAdmin || isFOM || isProjectManager || isCountryDirector || isSeniorManagement))
     crmItems.push({ id: 'crm-hub', title: 'CRM', url: '/crm', icon: Handshake, priority: 1, isPinned: isPinned('/crm') });
+  if ((isAdmin || isSuperAdmin) && !isHidden('/bd-pipeline'))
+    crmItems.push({ id: 'bd-pipeline', title: 'BD Pipeline', url: '/bd-pipeline', icon: Handshake, priority: 2, isPinned: isPinned('/bd-pipeline') });
   if (crmItems.length) groups.push({ id: 'crm', label: 'CRM', order: 5.8, items: crmItems });
 
   // 11. Administration Hub
