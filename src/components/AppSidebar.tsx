@@ -1000,6 +1000,17 @@
     // reference every render, making menuGroups and the useEffect(menuGroups)
     // fire on every render, creating a continuous sidebar flicker.
     const menuGroups = useMemo(() => {
+      // BD Pipeline follows BD team membership, not only app roles
+      function addBdPipeline(list: any[]) {
+        if (!(bdAccess?.view || isSuperAdmin)) return;
+        if (!isSuperAdmin && menuPrefs.hiddenItems.includes('/bd-pipeline')) return;
+        if (list.some(g => g.items.some((item: { url: string }) => item.url === '/bd-pipeline'))) return;
+        // While previewing another role, do not add the signed-in user's own membership
+        if (viewAs && !isSuperAdmin) return;
+        list.push({ id: 'crm-bd-group', label: 'Bids', order: 5.82, parentGroup: 'crm',
+          items: [{ id: 'bd-pipeline', title: 'BD Pipeline', url: '/bd-pipeline', icon: Handshake, priority: 2 }] });
+      }
+
       // Navigation (including View As previews) has one registry/evaluator,
       // fed by the signed-in or previewed manifest.
       if (!isSuperAdmin) {
@@ -1025,6 +1036,7 @@
           group.items.push({ id: page.slug, title: page.label, url: page.path, icon: page.icon,
             priority: group.items.length + 1, isPinned: menuPrefs.pinnedItems.includes(page.path) });
         }
+        addBdPipeline(groups);
         return groups.sort((left, right) => left.order - right.order);
       }
 
@@ -1179,14 +1191,7 @@
           .filter(g => g.items.length > 0);
       }
 
-      // BD Pipeline follows BD team membership, not only app roles
-      if (bdAccess?.view || isSuperAdmin || currentUser?.role?.toLowerCase() === 'admin') {
-        if (!groups.some(g => g.items.some(item => item.url === '/bd-pipeline'))
-          && !(isSuperAdmin ? false : menuPrefs.hiddenItems.includes('/bd-pipeline'))) {
-          groups.push({ id: 'crm-bd-group', label: 'Bids', order: 5.82, parentGroup: 'crm',
-            items: [{ id: 'bd-pipeline', title: 'BD Pipeline', url: '/bd-pipeline', icon: Handshake, priority: 2 }] } as any);
-        }
-      }
+      addBdPipeline(groups);
 
       return groups.filter(g => g.items.length > 0);
     // viewAs MUST be in the dep array — switching between two non-SA roles doesn't
