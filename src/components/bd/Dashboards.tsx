@@ -268,7 +268,7 @@ export function SelectedProjects({ data, open }: { data: BdData; open: (id: stri
               <div className="mt-2 h-2 rounded bg-muted"><div className="h-2 rounded bg-[#1D3461]" style={{ width: `${p.percent}%` }} /></div>
               <p className="text-xs text-muted-foreground">{p.done} of {p.total} tasks ({p.percent}%)</p>
               <p className="mt-2 border-t pt-2 text-xs">
-                {task ? <>Next: <b>{task.name}</b> · {ownerLabel(task.owner)} · {task.due ?? 'no date'}</> : b.status === 'submitted' ? 'Waiting for the result' : 'No open tasks'}
+                {task ? <>Next: <b>{task.name}</b> · {task.assignee ? data.people[task.assignee] ?? 'Unknown user' : ownerLabel(task.owner)} · {task.due ?? 'no date'}</> : b.status === 'submitted' ? 'Waiting for the result' : 'No open tasks'}
               </p>
             </button>
           );

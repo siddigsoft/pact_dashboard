@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 
-export interface BdAccess { admin: boolean; edit: boolean; view: boolean; roles: string[] }
+export interface BdAccess { admin: boolean; edit: boolean; view: boolean; roles: string[]; user?: string }
 
 /** What the signed-in user may do in the BD Pipeline, as decided by the database. */
 export function useBdAccess(userId: string | undefined) {

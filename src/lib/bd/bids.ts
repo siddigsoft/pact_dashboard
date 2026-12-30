@@ -8,6 +8,8 @@ export interface BidTask { name: string; owner: BdRole; due: string }
 export interface TaskRow {
   id: string; bid_id: string; name: string; owner: BdRole; due: string | null; kind: string;
   done_at: string | null; done_by: string | null; note: string | null; position: number;
+  /** A named person (writing sections); otherwise everyone in the owner role. */
+  assignee?: string | null;
 }
 export interface BidFormData {
   partner_id?: string | null;
@@ -124,7 +126,7 @@ export function bidHealth(b: Bid, config: BdConfig, today = todayIso(), tasks: T
   const open = tasks.filter(t => !t.done_at);
   if (open.some(t => t.due && t.due < today) || (left !== null && left <= config.health.red_days && !b.signed_off_at)) return 'Red';
   const soon = open.some(t => t.due && toDay(t.due) - toDay(today) <= config.health.amber_task_days);
-  const unowned = !!staffed && open.some(t => !staffed.has(t.owner));
+  const unowned = !!staffed && open.some(t => !t.assignee && !staffed.has(t.owner));
   const condition = tasks.length ? open.some(t => t.kind === 'condition') : !!b.conditions?.length;
   return soon || unowned || condition || (left !== null && left <= config.health.amber_days && !b.signed_off_at) ? 'Amber' : 'Green';
 }

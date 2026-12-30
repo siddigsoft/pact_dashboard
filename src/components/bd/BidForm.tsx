@@ -93,7 +93,9 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
   const [imported, setImported] = useState<{ file: string; warnings: string[] } | null>(null);
   const [reading, setReading] = useState(false);
   const people = [...new Set(data.members.map(m => data.people[m.user_id]).filter(Boolean))];
-  const context = (): TemplateContext => ({ config, clients: donors.map(d => d.name), people });
+  // Anyone with an account can be given a writing section
+  const accounts = [...new Set(Object.values(data.people).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const context = (): TemplateContext => ({ config, clients: donors.map(d => d.name), people: accounts });
   const getTemplate = async () => {
     try {
       const book = await buildTemplate(context());
@@ -184,7 +186,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
   );
   const suggestions: Record<string, string> = {
     'experts.position': 'bd-positions', 'support.position': 'bd-positions', 'support.role': 'bd-positions',
-    'partners.country': 'bd-countries', 'writing.name': 'bd-people', 'writing.affiliation': 'bd-affiliations',
+    'partners.country': 'bd-countries', 'writing.name': 'bd-writers', 'writing.affiliation': 'bd-affiliations',
     'deliverables.duration': 'bd-durations',
   };
   const pick = (label: string, key: 'client_type' | 'assignment_type' | 'duration' | 'language' | 'channel', options: string[]) => (
@@ -246,6 +248,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
       <Options id="bd-countries" values={config.lists.countries} />
       <Options id="bd-durations" values={config.lists.durations} />
       <Options id="bd-people" values={people} />
+      <Options id="bd-writers" values={accounts} />
       <Options id="bd-affiliations" values={AFFILIATIONS} />
       <div className="space-y-2 rounded-xl border bg-card p-3 shadow-sm">
         <div className="flex flex-wrap gap-1.5">
@@ -377,6 +380,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
             </p>
             </Panel>
             {table(WRITING)}
+            <p className="text-xs text-muted-foreground">On Go, each row becomes a task for the named person, due on the date given. A name without an account stays with the BD lead.</p>
             <Panel title="Suggested task dates" icon={CalendarDays} body="space-y-2">
               {left !== null && left <= config.calendar.weekend_work_days && !v.weekend_working && (
                 <p className="text-xs text-amber-700">Only {left} days left. Consider turning on weekend working.</p>

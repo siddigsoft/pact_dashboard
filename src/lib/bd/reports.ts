@@ -48,7 +48,7 @@ export interface Workload {
   bidIds: string[]; clash: boolean;
 }
 
-/** Open and overdue tasks and writing sections for each person. A role's task counts for everyone in the role. */
+/** Open and overdue tasks and writing sections for each person. A role's task counts for everyone in the role unless it names a person. */
 export function workload(bids: Bid[], tasks: TaskRow[], members: BdMember[], people: Record<string, string>, today = todayIso()): Workload[] {
   const rows = new Map<string, Workload & { priorities: Set<string> }>();
   const row = (name: string) => {
@@ -64,7 +64,7 @@ export function workload(bids: Bid[], tasks: TaskRow[], members: BdMember[], peo
   for (const t of tasks) {
     const bid = running.get(t.bid_id);
     if (!bid || t.done_at || (bid.status === 'submitted' && t.kind !== 'clarification')) continue;
-    for (const m of members.filter(m => m.role === t.owner)) {
+    for (const m of t.assignee ? [{ user_id: t.assignee }] : members.filter(m => m.role === t.owner)) {
       const r = row(people[m.user_id] ?? 'Unknown user');
       r.open++;
       if (t.due && t.due < today) r.overdue++;
@@ -91,6 +91,6 @@ export function involves(bid: Bid & { created_by?: string | null; submitted_by?:
   const name = people[userId]?.trim().toLowerCase();
   return bid.created_by === userId || bid.submitted_by === userId
     || decisions.some(d => d.bid_id === bid.id && d.approver_id === userId)
-    || tasks.some(t => t.bid_id === bid.id && roles.has(t.owner))
+    || tasks.some(t => t.bid_id === bid.id && (t.assignee ? t.assignee === userId : roles.has(t.owner)))
     || (!!name && (bid.form?.writing ?? []).some(w => w.name?.trim().toLowerCase() === name));
 }

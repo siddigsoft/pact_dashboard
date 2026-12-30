@@ -27,7 +27,11 @@ export function Delivery({ bid, data, access, busy, run, open }: {
   const [comment, setComment] = useState('');
   const [action, setAction] = useState<Action>(null);
   const [f, setF] = useState<Record<string, string>>({});
-  const [task, setTask] = useState<{ id: string | null; name: string; owner: BdRole; due: string } | null>(null);
+  const [task, setTask] = useState<{ id: string | null; name: string; owner: BdRole; due: string; person?: string } | null>(null);
+  const everyone = Object.entries(data.people).sort((a, b) => a[1].localeCompare(b[1]));
+  const personName = (id: string) => data.people[id] ?? 'Unknown user';
+  // Writing tasks can be moved between people
+  const writing = !!task?.id && !!task.name.startsWith('Writing:');
   const field = (key: string, label: string, type = 'text') => (
     <label className="block text-xs font-medium space-y-1">{label}<Input type={type} value={f[key] ?? ''} onChange={e => setF({ ...f, [key]: e.target.value })} /></label>
   );
@@ -42,7 +46,7 @@ export function Delivery({ bid, data, access, busy, run, open }: {
   const parent = data.bids.find(b => b.id === bid.parent_id);
   const openWork = tasks.some(t => t.kind === 'work' && !t.done_at);
   const openConditions = tasks.some(t => t.kind === 'condition' && !t.done_at);
-  const canTick = (t: TaskRow) => !['qa', 'signoff', 'submission'].includes(t.kind) && (has(t.owner) || lead || access.admin)
+  const canTick = (t: TaskRow) => !['qa', 'signoff', 'submission'].includes(t.kind) && ((t.assignee ? t.assignee === access.user : has(t.owner)) || lead || access.admin)
     && (t.kind === 'clarification' ? bid.status === 'submitted' : live && bid.status !== 'submitted' && !bid.signed_off_at);
   const results = [
     ...(lead && bid.status === 'submitted' ? ['won', 'lost', ...(bid.submission_type === 'EOI' ? ['shortlisted'] : [])] : []),
@@ -75,11 +79,11 @@ export function Delivery({ bid, data, access, busy, run, open }: {
                   onChange={e => void call('bd_task_done', { p_task: t.id, p_done: e.target.checked }, e.target.checked ? 'Task done' : 'Task reopened')} />
                 <span className={`flex-1 min-w-[200px] ${t.done_at ? 'line-through text-muted-foreground' : ''}`}>
                   {t.kind === 'condition' && <b>Condition: </b>}{t.name}
-                  <span className="block text-xs text-muted-foreground">{ownerLabel(t.owner)}: {names(t.owner)}</span>
+                  <span className="block text-xs text-muted-foreground">{t.assignee ? personName(t.assignee) : `${ownerLabel(t.owner)}: ${names(t.owner)}`}</span>
                 </span>
                 <span className={`text-xs ${!t.done_at && t.due && t.due < todayIso() ? 'text-red-700 font-bold' : ''}`}>{t.due ?? 'no date'}</span>
                 {(lead || access.admin) && live && !t.done_at && (
-                  <button type="button" className="text-xs underline" onClick={() => setTask({ id: t.id, name: t.name, owner: t.owner, due: t.due ?? '' })}>Edit</button>
+                  <button type="button" className="text-xs underline" onClick={() => setTask({ id: t.id, name: t.name, owner: t.owner, due: t.due ?? '', person: t.assignee ?? '' })}>Edit</button>
                 )}
               </div>
             ))}
@@ -93,8 +97,21 @@ export function Delivery({ bid, data, access, busy, run, open }: {
                   {OWNERS.map(o => <option key={o} value={o}>{BD_ROLES[o]}</option>)}
                 </select>
                 <Input type="date" aria-label="Task due date" className="w-40" value={task.due} onChange={e => setTask({ ...task, due: e.target.value })} />
-                <ActionButton size="sm" disabled={busy} onClick={() => call('bd_task_save', { p_bid: bid.id, p_task: task.id, p_name: task.name, p_owner: task.owner, p_due: task.due || null }, 'Task saved',
-                  () => notifyBd(people(task.owner), bid, task.id ? 'BD task changed' : 'BD task assigned to you', `${task.name}${task.due ? `, due ${task.due}` : ''}`))}>Save task</ActionButton>
+                {writing && (
+                  <select aria-label="Task person" className={select} value={task.person ?? ''} onChange={e => setTask({ ...task, person: e.target.value })}>
+                    <option value="">No person: the role above</option>
+                    {everyone.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+                  </select>
+                )}
+                <ActionButton size="sm" disabled={busy} onClick={() => {
+                  const before = tasks.find(t => t.id === task.id)?.assignee ?? '';
+                  const after = task.person ?? before;
+                  const save = () => call('bd_task_save', { p_bid: bid.id, p_task: task.id, p_name: task.name, p_owner: task.owner, p_due: task.due || null }, 'Task saved',
+                    () => notifyBd(after ? [after] : people(task.owner), bid, task.id ? 'BD task changed' : 'BD task assigned to you', `${task.name}${task.due ? `, due ${task.due}` : ''}`));
+                  return writing && after !== before
+                    ? run(db.rpc('bd_task_assign', { p_task: task.id, p_user: after || null }), 'Person changed', () => void save())
+                    : save();
+                }}>Save task</ActionButton>
                 <Button type="button" size="sm" variant="ghost" onClick={() => setTask(null)}>Close</Button>
               </div>
             )}
@@ -190,7 +207,7 @@ export function Delivery({ bid, data, access, busy, run, open }: {
                 <p className="text-xs text-muted-foreground">Time zone: UTC{bid.deadline_offset}. Open task dates move by the same number of days.</p>
                 {field('deadline', 'New deadline', 'datetime-local')}{field('reason', 'Reason')}
                 <ActionButton disabled={busy || !f.deadline || !f.reason} onClick={() => call('bd_change_deadline', { p_id: bid.id, p_deadline: `${f.deadline}:00${bid.deadline_offset ?? '+00:00'}`, p_offset: bid.deadline_offset, p_reason: f.reason }, 'Deadline changed',
-                  () => notifyBd([...new Set(tasks.flatMap(t => people(t.owner)))], bid, 'BD deadline changed', f.reason))}>Save deadline</ActionButton>
+                  () => notifyBd([...new Set(tasks.flatMap(t => (t.assignee ? [t.assignee] : people(t.owner))))], bid, 'BD deadline changed', f.reason))}>Save deadline</ActionButton>
               </>
             )}
             {action === 'clarification' && (

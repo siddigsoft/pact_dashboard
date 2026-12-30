@@ -69,6 +69,11 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
       const team = [...primary('bd_lead'), ...primary('bd_member')];
       if (status === 'preparation') {
         notifyBd([...new Set(bid.tasks.flatMap(t => primary(t.owner)))], bid, 'BD bid selected: you have tasks', 'open the bid to see your tasks and dates.');
+        // Writers are chosen by the database at Go, so read them back
+        void db.from('bd_tasks').select('assignee, name, due').eq('bid_id', bid.id)
+          .then(({ data: rows }: { data: { assignee?: string | null; name: string; due: string | null }[] | null }) => {
+            for (const t of rows ?? []) if (t.assignee) notifyBd([t.assignee], bid, 'BD writing task for you', `${t.name}${t.due ? `, due ${t.due}` : ''}`);
+          });
       }
       const people = status === 'hold' ? [...team, ...decisions.filter(d => d.version === bid.version).map(d => d.approver_id)] : team;
       notifyBd(people, bid, `BD bid: ${STATUS_LABELS[status]}`, status === 'hold' ? 'the approvers disagree; please arrange a 10-minute call.' : `decision recorded (${DECISIONS[decision]}).`);

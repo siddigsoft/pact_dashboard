@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildTemplate, readTemplate } from '../bd/template';
 import { mergeBdConfig, missingRequired } from '../bd/settings';
+import { involves, workload } from '../bd/reports';
 
 const config = mergeBdConfig({ required: ['country', 'sectors', 'experts'] });
 
@@ -19,5 +20,17 @@ describe('required fields chosen by an administrator', () => {
     expect(labels).toEqual(expect.arrayContaining(['Project name / opportunity *', 'Country or area *', 'Sectors *', 'Step 3 · Key experts *']));
     expect(labels).toContain('Client type');
     expect(readTemplate(book, context).bid.country).toBe('Sudan');
+  });
+});
+
+describe('a writing task with a named person', () => {
+  it('counts for that person only, not the whole role', () => {
+    const bid = { id: 'b', status: 'preparation', priority: 'Mid', form: {} } as never;
+    const task = { id: 't', bid_id: 'b', owner: 'bd_lead', assignee: 'writer', done_at: null, due: null, kind: 'work' } as never;
+    const members = [{ role: 'bd_lead' as const, user_id: 'lead' }];
+    const people = { writer: 'Writer One', lead: 'Lead Person' };
+    expect(workload([bid], [task], members, people).map(r => r.name)).toEqual(['Writer One']);
+    expect(involves(bid, 'writer', [task], members, [], people)).toBe(true);
+    expect(involves(bid, 'lead', [task], members, [], people)).toBe(false);
   });
 });
