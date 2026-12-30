@@ -340,8 +340,8 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
               {long('rationale', 'Project rationale and objective')}
               {long('sow', 'Project description (scope of work)')}
             </Panel>
-            <Panel title="Files (RFP, ToR and annexes)" icon={Paperclip}>
-              {id ? <Attachments bidId={id} editable /> : <p className="text-xs text-muted-foreground">Save the draft to attach files.</p>}
+            <Panel title="Documents and files" icon={Paperclip}>
+              {id ? <Attachments bidId={id} category={v.category} submissionType={v.submission_type} editable /> : <p className="text-xs text-muted-foreground">Save the draft to attach files.</p>}
             </Panel>
           </>
         )}

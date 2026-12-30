@@ -3,7 +3,8 @@ import { Download, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
-import { storageName } from './Attachments';
+import { storageName } from '@/lib/bd/documents';
+import { uploadFile } from './upload';
 import { ActionButton, Spinner } from './ui';
 import { db, notifyBd } from './data';
 import type { Bid, TaskRow } from '@/lib/bd/bids';
@@ -31,6 +32,7 @@ export function SectionWork({ bid, task, userId, canWork, reviewer, leads, write
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const [percent, setPercent] = useState<number | null>(null);
   const load = useCallback(async () => {
     const { data, error } = await db.from('bd_task_entries').select('*').eq('task_id', task.id).order('id');
     if (error) toast({ title: 'Could not load the section', description: error.message, variant: 'destructive' });
@@ -67,8 +69,9 @@ export function SectionWork({ bid, task, userId, canWork, reviewer, leads, write
   const upload = async (file: File) => {
     setBusy(true);
     const path = `${bid.id}/tasks/${task.id}/${storageName(file.name)}`;
-    const { error } = await db.storage.from('bd-attachments').upload(path, file);
-    if (error) { setBusy(false); return fail(error.message); }
+    const error = await uploadFile(path, file, setPercent);
+    setPercent(null);
+    if (error) { setBusy(false); return fail(error); }
     await act('file', 'New version saved', { p_path: path, p_file_name: file.name });
   };
   const download = async (e: Entry) => {
@@ -107,7 +110,7 @@ export function SectionWork({ bid, task, userId, canWork, reviewer, leads, write
           <div className="flex flex-wrap items-center gap-2">
             {preparing && canWork && (
               <label className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-md border bg-background px-3 text-xs font-semibold">
-                {busy ? <Spinner /> : <Upload className="h-4 w-4" />}Upload new version
+                {busy ? <Spinner /> : <Upload className="h-4 w-4" />}{percent === null ? 'Upload new version' : `Uploading ${percent}%`}
                 <input type="file" aria-label={`Upload a draft for ${task.name}`} className="sr-only" disabled={busy}
                   onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void upload(file); }} />
               </label>

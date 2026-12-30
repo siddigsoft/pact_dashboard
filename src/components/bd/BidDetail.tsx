@@ -176,7 +176,7 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
         </Block>
       )}
 
-      <Block title="Files" icon={Paperclip}><Attachments bidId={bid.id} editable={editable} canAdd={access.edit && !!['preparation', 'quality_check', 'final_signoff', 'submitted'].includes(bid.status)} /></Block>
+      <Block title="Files" icon={Paperclip}><Attachments bidId={bid.id} category={bid.category} submissionType={bid.submission_type} editable={editable} canAdd={access.edit && !!['preparation', 'quality_check', 'final_signoff', 'submitted'].includes(bid.status)} /></Block>
 
       <Block title="Challenges and next steps" icon={MessageSquare}>
         {access.edit ? (
