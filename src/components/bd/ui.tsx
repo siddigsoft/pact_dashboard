@@ -41,12 +41,18 @@ export const KpiRow = ({ children }: { children: React.ReactNode }) => <div clas
 /** Buttons inside the BD Pipeline: squared corners and PACT navy instead of black pills. */
 export const BD_BUTTONS = '[&_button.rounded-full]:rounded-md [&_button.bg-black]:!bg-[#1D3461] [&_button.bg-black]:!text-white [&_button.bg-black:hover]:!bg-[#0F2041] [&_button.text-sm]:font-semibold';
 
-export function Panel({ title, icon: Icon, children, className, body }: {
-  title: React.ReactNode; icon?: LucideIcon; children: React.ReactNode; className?: string; body?: string;
+export function Panel({ title, subtitle, icon: Icon, children, className, body }: {
+  title: React.ReactNode; subtitle?: string; icon?: LucideIcon; children: React.ReactNode; className?: string; body?: string;
 }) {
   return (
     <Card className={cn('overflow-hidden rounded-xl shadow-sm', className)}>
-      <CardHeader className="space-y-0 bg-[#0F2041] px-4 py-2.5"><CardTitle className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-white">{Icon && <Icon className="h-4 w-4 text-emerald-300" />}{title}</CardTitle></CardHeader>
+      <CardHeader className="flex-row items-center gap-3 space-y-0 border-b-2 border-teal-500 bg-gradient-to-r from-[#0F2041] via-[#1D3461] to-[#0f5e59] px-4 py-3">
+        {Icon && <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/10 ring-1 ring-white/20"><Icon className="h-[18px] w-[18px] text-emerald-300" /></span>}
+        <div className="min-w-0">
+          <CardTitle className="text-[15px] font-semibold leading-tight tracking-tight text-white">{title}</CardTitle>
+          {subtitle && <p className="mt-0.5 text-xs text-slate-300">{subtitle}</p>}
+        </div>
+      </CardHeader>
       <CardContent className={cn('space-y-1 p-4 text-sm', body)}>{children}</CardContent>
     </Card>
   );

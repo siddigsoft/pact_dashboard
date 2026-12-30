@@ -21,7 +21,7 @@ const COLUMN_LABELS: Record<string, string> = {
   name: 'Name', position: 'Position', profession: 'Profession', role: 'Role', experience: 'Experience', cv: 'CV', task: 'Phase or task', deliverable: 'Deliverable',
   duration: 'Duration', payment: 'Payment %', competency: 'Core competency', country: 'Country', contact: 'Contact', section: 'Section', deadline: 'Deadline', affiliation: 'Affiliation',
 };
-const Block = ({ title, icon, children }: { title: string; icon: LucideIcon; children: React.ReactNode }) => <Panel title={title} icon={icon} body="space-y-2">{children}</Panel>;
+const Block = ({ title, subtitle, icon, children }: { title: string; subtitle?: string; icon: LucideIcon; children: React.ReactNode }) => <Panel title={title} subtitle={subtitle} icon={icon} body="space-y-2">{children}</Panel>;
 
 export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
   bid: Bid; data: BdData; access: BdAccess; onBack: () => void; onEdit: () => void; reload: () => Promise<void>;
@@ -170,7 +170,7 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
 
       <Delivery bid={bid} data={data} access={access} busy={busy} run={run} open={open} reload={reload} />
 
-      <Block title="Opportunity" icon={ClipboardList}>
+      <Block title="Opportunity details" subtitle="Client, scope, dates and value" icon={ClipboardList}>
         <dl className="grid overflow-hidden rounded-lg border sm:grid-cols-2 lg:grid-cols-3">
           {info.map(([l, v]) => (
             <div key={l} className="-mb-px -mr-px border-b border-r px-3 py-2">
@@ -184,7 +184,7 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
         ))}
       </Block>
 
-      <Block title="Selection checks" icon={Target}>
+      <Block title="Selection checks" subtitle="Answers used for the Go/No-Go score" icon={Target}>
         <ul className="divide-y overflow-hidden rounded-lg border">
           {bid.criteria.map((c, i) => (
             <li key={i} className="flex items-center gap-3 px-3 py-2">
@@ -200,7 +200,7 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
       </Block>
 
       {tables.some(([, rows]) => rows?.length) && (
-        <Block title="Team and delivery" icon={Users}>
+        <Block title="Team and delivery" subtitle="Experts, roles, deliverables and partners" icon={Users}>
           {tables.filter(([, rows]) => rows?.length).map(([title, rows]) => {
             const columns = [...new Set(rows!.flatMap(r => Object.keys(r).filter(k => k !== 'expert_id' && r[k])))];
             return (
@@ -223,16 +223,16 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
       {access.edit && ['preparation', 'won'].includes(bid.status) && <UpdateDelivery bid={bid} data={data} reload={reload} />}
 
       {!data.tasks.some(t => t.bid_id === bid.id) && (
-        <Block title="Suggested task dates" icon={CalendarDays}>
+        <Block title="Suggested task dates" subtitle="Worked back from the deadline" icon={CalendarDays}>
           {bid.tasks.length === 0 && <p className="text-muted-foreground">No dates yet.</p>}
           {bid.tasks.map((t, i) => <p key={i}>{t.due} · {t.name} · <span className="text-muted-foreground">{ownerLabel(t.owner)}: {data.members.filter(m => m.role === (t.owner as BdRole)).map(m => who(m.user_id)).join(', ') || 'not chosen'}</span></p>)}
           {bid.weekend_working && <p className="text-amber-700">Weekend working (online) is on.</p>}
         </Block>
       )}
 
-      <Block title="Files" icon={Paperclip}><Attachments bidId={bid.id} category={bid.category} submissionType={bid.submission_type} editable={editable} canAdd={access.edit && !!['preparation', 'quality_check', 'final_signoff', 'submitted'].includes(bid.status)} /></Block>
+      <Block title="Documents and files" subtitle="Notice, ToR and submission documents" icon={Paperclip}><Attachments bidId={bid.id} category={bid.category} submissionType={bid.submission_type} editable={editable} canAdd={access.edit && !!['preparation', 'quality_check', 'final_signoff', 'submitted'].includes(bid.status)} /></Block>
 
-      <Block title="Challenges and next steps" icon={MessageSquare}>
+      <Block title="Challenges and next steps" subtitle="Current issues and what happens next" icon={MessageSquare}>
         {access.edit ? (
           <>
             <Textarea aria-label="Challenges and next steps" value={next} onChange={e => setNext(e.target.value)} />
@@ -241,7 +241,7 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
         ) : <p className="whitespace-pre-wrap">{bid.next_steps || '—'}</p>}
       </Block>
 
-      <Block title="History" icon={History}>
+      <Block title="Activity history" subtitle="Who did what, and when" icon={History}>
         {!activity && <LineSkeleton />}
         {activity && (
           <ol className="ml-1.5 space-y-3 border-l-2 border-slate-200 dark:border-border">

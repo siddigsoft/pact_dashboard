@@ -58,7 +58,7 @@ export function CrmPanel({ bid, canEdit, reload }: { bid: Bid; canEdit: boolean;
   };
 
   return (
-    <Panel title="CRM" icon={Link2} body="space-y-2">
+    <Panel title="CRM link" subtitle="The matching opportunity in CRM" icon={Link2} body="space-y-2">
         {info.linked ? (
           <>
             <p>Linked to <b>{info.linked.title}</b>{info.linked.partner_name ? ` · ${info.linked.partner_name}` : ''} · CRM stage: {CRM_STAGE_LABELS[info.linked.stage] ?? info.linked.stage}</p>

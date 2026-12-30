@@ -63,7 +63,7 @@ export function Delivery({ bid, data, access, busy, run, open, reload }: {
   ];
 
   return (
-    <Panel title="Progress" icon={ListChecks} body="space-y-3">
+    <Panel title="Progress tracker" subtitle="Stages from Go to result, with tasks and actions" icon={ListChecks} body="space-y-3">
         <ol className="grid grid-cols-3 gap-y-5 py-3 md:grid-cols-6">
           {STAGES.map((s, i) => {
             const state = i < reached ? 'done' : i === reached && reached > 0 ? 'now' : 'next';
