@@ -231,3 +231,17 @@ mtime_ms = 1798423327686
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/3545d4f5-c13b-472f-83b1-6fbc72c9d832/34896922-17c2-4ccf-9dbf-3d38ed62fafc"
 storage_version_token = "1798423373069728"
 content_type = "application/octet-stream"
+
+[[outputs]]
+id = "ZeI8_d05-xQBPamCyvq1b"
+uri = "file://docs/PACT_BD_Pipeline_Project_Plan.docx"
+type = "word_document"
+title = "BD Pipeline and CRM: full project plan"
+description = "Proposed flow, roles, settings, build stages and a review table (Word)"
+logical_id = "cb1850c0-6e67-4bed-933f-e0b4df81b66c"
+content_hash = "sha256:a2e747491650bc1ab1c21cd7126ceed3c6fa66b306cd8c2ec9dc4b86bf236769"
+size = 19982
+mtime_ms = 1798634787111
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:8061f5ee-0482-4ab7-b0dc-02ca73db7311/cb1850c0-6e67-4bed-933f-e0b4df81b66c/005c15c6-5e3c-445a-98a9-818a166eea9b"
+storage_version_token = "1798634795842620"
+content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
