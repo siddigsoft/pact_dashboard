@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ListChecks, Plus } from 'lucide-react';
+import { Check, ListChecks, Plus, PenLine, SearchCheck, Send, Stamp, ThumbsUp, Trophy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -12,6 +12,8 @@ import { db, notifyBd, type BdData } from './data';
 
 type Run = (call: PromiseLike<{ data: any; error: any }>, done: string, after?: (result: any) => void) => Promise<void>;
 const select = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
+/** One icon per stage, in the order of STAGES. */
+const STAGE_ICONS = [ThumbsUp, PenLine, SearchCheck, Stamp, Send, Trophy];
 const OWNERS = (['bd_lead', 'bd_member', 'owner_technical', 'owner_operations', 'owner_hr', 'owner_ict', 'owner_finance', 'owner_compliance', 'final_signer'] as BdRole[]);
 const BEFORE_SUBMISSION = ['draft', 'returned', 'smt_review', 'hold', 'preparation', 'quality_check', 'final_signoff'];
 const RESULT_LABELS: Record<string, string> = { won: 'Won', lost: 'Lost', shortlisted: 'Shortlisted', deadline_missed: 'Deadline missed', cancelled: 'Cancelled' };
@@ -62,16 +64,18 @@ export function Delivery({ bid, data, access, busy, run, open, reload }: {
 
   return (
     <Panel title="Progress" icon={ListChecks} body="space-y-3">
-        <ol className="grid grid-cols-3 gap-y-3 md:grid-cols-6">
+        <ol className="grid grid-cols-3 gap-y-5 py-3 md:grid-cols-6">
           {STAGES.map((s, i) => {
             const state = i < reached ? 'done' : i === reached && reached > 0 ? 'now' : 'next';
+            const Icon = STAGE_ICONS[i];
             return (
-              <li key={s} className="relative flex flex-col items-center gap-1 text-center" aria-current={state === 'now' ? 'step' : undefined}>
-                {i > 0 && <span aria-hidden className={`absolute right-1/2 top-3.5 hidden h-0.5 w-full md:block ${i <= reached ? 'bg-teal-600' : 'bg-slate-200 dark:bg-muted'}`} />}
-                <span className={`relative flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${state === 'done' ? 'bg-teal-600 text-white' : state === 'now' ? 'bg-[#1D3461] text-white ring-4 ring-[#1D3461]/20' : 'border-2 border-slate-200 bg-card text-muted-foreground dark:border-muted'}`}>
-                  {state === 'done' ? <Check className="h-3.5 w-3.5" /> : i + 1}
+              <li key={s} className="relative flex flex-col items-center gap-2 text-center" aria-current={state === 'now' ? 'step' : undefined}>
+                {i > 0 && <span aria-hidden className={`absolute right-1/2 top-[30px] hidden h-1 w-full md:block ${i <= reached ? 'bg-teal-600' : 'bg-slate-200 dark:bg-muted'}`} />}
+                <span className={`relative z-[1] flex h-16 w-16 items-center justify-center rounded-full ${state === 'done' ? 'bg-teal-600 text-white shadow-md' : state === 'now' ? 'bg-[#1D3461] text-white shadow-md ring-4 ring-[#1D3461]/25' : 'border-2 border-slate-200 bg-card text-slate-400 dark:border-muted'}`}>
+                  <Icon className="h-7 w-7" />
+                  {state === 'done' && <span className="absolute -right-0.5 -top-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card bg-emerald-500"><Check className="h-3 w-3" aria-label="Done" /></span>}
                 </span>
-                <span className={`text-xs ${state === 'next' ? 'text-muted-foreground' : 'font-semibold'}`}>{s}</span>
+                <span className={`text-sm ${state === 'next' ? 'text-muted-foreground' : 'font-semibold text-[#0F2041] dark:text-foreground'}`}>{s}</span>
               </li>
             );
           })}
