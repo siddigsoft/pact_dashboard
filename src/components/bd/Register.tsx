@@ -3,7 +3,7 @@ import { Download, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
-import { STATUS_LABELS, daysLeft, deadlineLocal, goLabel, OPEN, type Bid } from '@/lib/bd/bids';
+import { STATUS_LABELS, statusLabel, daysLeft, deadlineLocal, goLabel, OPEN, type Bid } from '@/lib/bd/bids';
 import { exportToExcel } from '@/utils/report-export';
 import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import type { BdData } from './data';
@@ -12,7 +12,7 @@ const row = (b: Bid) => ({
   'BD No.': b.bd_no, Category: b.category ?? '', Objective: b.objective ?? '', 'Client / market': b.client_name ?? '',
   Opportunity: b.title, 'Go/No-Go': goLabel(b), Priority: b.priority ?? '', 'Task responsible': b.task_responsible ?? '',
   'Supporting team': b.supporting_team ?? '', 'Start date': b.start_date ?? '',
-  Deadline: deadlineLocal(b.deadline, b.deadline_offset).replace('T', ' '), Status: STATUS_LABELS[b.status] ?? b.status,
+  Deadline: deadlineLocal(b.deadline, b.deadline_offset).replace('T', ' '), Status: statusLabel(b),
   'Challenges and next steps': b.next_steps ?? '',
 });
 

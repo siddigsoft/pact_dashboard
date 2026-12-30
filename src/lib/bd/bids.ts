@@ -4,6 +4,10 @@ import { BD_ROLES, type BdConfig, type BdRole } from './settings';
 export type Row = Record<string, string>;
 export interface Criterion { label: string; weight: number; answer: boolean | null; note: string }
 export interface BidTask { name: string; owner: BdRole; due: string }
+export interface TaskRow {
+  id: string; bid_id: string; name: string; owner: BdRole; due: string | null; kind: string;
+  done_at: string | null; done_by: string | null; note: string | null; position: number;
+}
 export interface BidFormData {
   referrals: string[]; assignment_type: string; duration: string; about: string; purpose: string; rationale: string; sow: string;
   experts: Row[]; support: Row[]; deliverables: Row[]; partners: Row[]; writing: Row[];
@@ -17,6 +21,8 @@ export interface Bid {
   form: Partial<BidFormData>; criteria: Criterion[]; weights_reason: string | null; tasks: BidTask[];
   task_responsible: string | null; supporting_team: string | null; start_date: string | null; next_steps: string | null;
   version: number; score: number | null; rag: string | null; approvals_needed: number | null;
+  signed_off_at?: string | null; client_submitted_at?: string | null; submission_method?: string | null; submission_proof?: string | null;
+  outcome_reason?: string | null; lessons?: string | null; partner_review?: boolean; parent_id?: string | null;
   conditions: { text: string }[]; created_at: string; updated_at: string; submitted_at: string | null; decided_at: string | null;
 }
 
@@ -27,6 +33,23 @@ export const STATUS_LABELS: Record<string, string> = {
 };
 export const SELECTED = ['preparation', 'quality_check', 'final_signoff'];
 export const OPEN = ['draft', 'smt_review', 'hold', 'returned', ...SELECTED];
+/** Bids followed on the progress view: everything with a Go that has no result yet. */
+export const IN_PROGRESS = [...SELECTED, 'submitted'];
+export const statusLabel = (b: Pick<Bid, 'status' | 'signed_off_at'>) =>
+  b.status === 'final_signoff' && b.signed_off_at ? 'Signed off, ready to submit' : STATUS_LABELS[b.status] ?? b.status;
+export const STAGES = ['Go', 'Preparation', 'Quality check', 'Final sign-off', 'Submitted', 'Result'];
+/** How many tracker stages are complete. */
+export function stageIndex(b: Pick<Bid, 'status' | 'signed_off_at' | 'client_submitted_at'>): number {
+  if (['won', 'lost', 'shortlisted'].includes(b.status)) return 6;
+  if (b.status === 'submitted') return 5;
+  if (b.status === 'final_signoff') return b.signed_off_at ? 4 : 3;
+  if (b.status === 'quality_check') return 2;
+  return b.status === 'preparation' ? 1 : 0;
+}
+export const progress = (tasks: TaskRow[]) => {
+  const done = tasks.filter(t => t.done_at).length;
+  return { done, total: tasks.length, percent: tasks.length ? Math.round((done / tasks.length) * 100) : 0 };
+};
 
 export function goLabel(b: Bid): string {
   if (b.status === 'no_go') return 'No-Go';
@@ -86,15 +109,23 @@ export function suggestTasks(deadline: string, today: string, config: BdConfig, 
   });
 }
 
-export function bidHealth(b: Bid, config: BdConfig, today = todayIso()): 'Red' | 'Amber' | 'Green' {
+/** Red/Amber/Green. `staffed` lists the owner roles that have a person. */
+export function bidHealth(b: Bid, config: BdConfig, today = todayIso(), tasks: TaskRow[] = [], staffed?: Set<string>): 'Red' | 'Amber' | 'Green' {
+  if (b.status === 'submitted') {
+    const asked = tasks.filter(t => t.kind === 'clarification' && !t.done_at);
+    return asked.some(t => t.due && t.due < today) ? 'Red' : asked.length ? 'Amber' : 'Green';
+  }
   const left = daysLeft(b, today);
-  if (left !== null && left <= config.health.red_days) return 'Red';
-  if ((left !== null && left <= config.health.amber_days) || b.conditions?.length) return 'Amber';
-  return 'Green';
+  const open = tasks.filter(t => !t.done_at);
+  if (open.some(t => t.due && t.due < today) || (left !== null && left <= config.health.red_days && !b.signed_off_at)) return 'Red';
+  const soon = open.some(t => t.due && toDay(t.due) - toDay(today) <= config.health.amber_task_days);
+  const unowned = !!staffed && open.some(t => !staffed.has(t.owner));
+  const condition = tasks.length ? open.some(t => t.kind === 'condition') : !!b.conditions?.length;
+  return soon || unowned || condition || (left !== null && left <= config.health.amber_days && !b.signed_off_at) ? 'Amber' : 'Green';
 }
 
-export const nextTask = (b: Bid, today = todayIso()) =>
-  [...(b.tasks ?? [])].filter(t => t.due >= today).sort((x, y) => x.due.localeCompare(y.due))[0];
+export const nextTask = (tasks: TaskRow[]) =>
+  tasks.filter(t => !t.done_at).sort((x, y) => (x.due ?? '9999').localeCompare(y.due ?? '9999') || x.position - y.position)[0];
 
 export const ownerLabel = (role: BdRole) => BD_ROLES[role] ?? role;
 

@@ -12,7 +12,7 @@ import BdPipelineSettings from './BdPipelineSettings';
 
 const Message = ({ text }: { text: string }) => <p className="p-6 text-sm">{text}</p>;
 
-function Pipeline({ access }: { access: BdAccess }) {
+function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
   const [params, setParams] = useSearchParams();
   const { data, problem, reload } = useBdData();
   const tab = params.get('tab') ?? 'overview';
@@ -29,10 +29,10 @@ function Pipeline({ access }: { access: BdAccess }) {
   else if (problem) body = <div className="space-y-2"><p className="text-sm text-destructive">{problem}</p><Button type="button" variant="outline" onClick={() => void reload()}>Reload</Button></div>;
   else if (!data) body = <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
   else if (access.edit && (bidId === 'new' || (bid && editing))) body = <BidForm key={bidId} bid={bid ?? null} data={data} onDone={async id => { await reload(); go(id ? { bid: id } : {}); }} />;
-  else if (bid) body = <BidDetail key={bid.id} bid={bid} data={data} access={access} reload={reload} onBack={() => go({})} onEdit={() => go({ bid: bid.id, edit: '1' })} />;
+  else if (bid) body = <BidDetail key={bid.id} bid={bid} data={data} access={access} reload={reload} onBack={() => go({})} open={open} onEdit={() => go({ bid: bid.id, edit: '1' })} />;
   else if (tab === 'register') body = <Register data={data} canEdit={access.edit} open={open} create={() => go({ bid: 'new' })} />;
   else if (tab === 'selected') body = <SelectedProjects data={data} open={open} />;
-  else body = <Overview data={data} open={open} />;
+  else body = <Overview data={data} open={open} userId={userId} />;
 
   return (
     <div className="p-4 md:p-6 space-y-4">
@@ -52,7 +52,7 @@ export default function BdPipeline() {
   const { currentUser } = useAppContext();
   const { data: access, isLoading, error } = useBdAccess(currentUser?.id);
   if (isLoading) return <div className="flex justify-center py-16"><Loader2 className="h-6 w-6 animate-spin" /></div>;
-  if (error || !access) return <Message text="The BD Pipeline database is not ready. Run supabase/migrations/20261230_bd_settings.sql and then 20261231_bd_bids.sql in Supabase, then reload." />;
+  if (error || !access) return <Message text="The BD Pipeline database is not ready. Run the BD Pipeline SQL files in Supabase (settings, bids, then delivery), then reload." />;
   if (!access.view) return <Message text="You are not on the BD team or an approver. Ask an administrator to add you in the BD Pipeline settings." />;
-  return <Pipeline access={access} />;
+  return <Pipeline access={access} userId={currentUser?.id} />;
 }

@@ -1,0 +1,197 @@
+import { useState } from 'react';
+import { Check, Plus } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import type { BdAccess } from '@/hooks/use-bd-access';
+import { STAGES, ownerLabel, progress, stageIndex, todayIso, type Bid, type TaskRow } from '@/lib/bd/bids';
+import { BD_ROLES, type BdRole } from '@/lib/bd/settings';
+import { db, notifyBd, type BdData } from './data';
+
+type Run = (call: PromiseLike<{ data: any; error: any }>, done: string, after?: (result: any) => void) => Promise<void>;
+const select = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
+const OWNERS = (['bd_lead', 'bd_member', 'owner_technical', 'owner_operations', 'owner_hr', 'owner_ict', 'owner_finance', 'owner_compliance', 'final_signer'] as BdRole[]);
+const BEFORE_SUBMISSION = ['draft', 'returned', 'smt_review', 'hold', 'preparation', 'quality_check', 'final_signoff'];
+const RESULT_LABELS: Record<string, string> = { won: 'Won', lost: 'Lost', shortlisted: 'Shortlisted', deadline_missed: 'Deadline missed', cancelled: 'Cancelled' };
+type Action = 'submission' | 'result' | 'deadline' | 'clarification' | null;
+
+export function Delivery({ bid, data, access, busy, run, open }: {
+  bid: Bid; data: BdData; access: BdAccess; busy: boolean; run: Run; open: (id: string) => void;
+}) {
+  const tasks = data.tasks.filter(t => t.bid_id === bid.id);
+  const has = (role: string) => access.roles.includes(role);
+  const lead = has('bd_lead');
+  const people = (role: string) => data.members.filter(m => m.role === role).map(m => m.user_id);
+  const names = (role: string) => people(role).map(id => data.people[id] ?? 'Unknown user').join(', ') || 'not chosen';
+  const [comment, setComment] = useState('');
+  const [action, setAction] = useState<Action>(null);
+  const [f, setF] = useState<Record<string, string>>({});
+  const [task, setTask] = useState<{ id: string | null; name: string; owner: BdRole; due: string } | null>(null);
+  const field = (key: string, label: string, type = 'text') => (
+    <label className="block text-xs font-medium space-y-1">{label}<Input type={type} value={f[key] ?? ''} onChange={e => setF({ ...f, [key]: e.target.value })} /></label>
+  );
+  const close = () => { setAction(null); setF({}); setComment(''); };
+  const call = (name: string, args: Record<string, unknown>, done: string, after?: (r: any) => void) =>
+    run(db.rpc(name, args), done, r => { close(); setTask(null); after?.(r); });
+
+  const p = progress(tasks);
+  const reached = stageIndex(bid);
+  const live = ['preparation', 'quality_check', 'final_signoff', 'submitted'].includes(bid.status);
+  const linked = data.bids.find(b => b.parent_id === bid.id);
+  const parent = data.bids.find(b => b.id === bid.parent_id);
+  const openWork = tasks.some(t => t.kind === 'work' && !t.done_at);
+  const openConditions = tasks.some(t => t.kind === 'condition' && !t.done_at);
+  const canTick = (t: TaskRow) => !['qa', 'signoff', 'submission'].includes(t.kind) && (has(t.owner) || lead || access.admin)
+    && (t.kind === 'clarification' ? bid.status === 'submitted' : live && bid.status !== 'submitted' && !bid.signed_off_at);
+  const results = [
+    ...(lead && bid.status === 'submitted' ? ['won', 'lost', ...(bid.submission_type === 'EOI' ? ['shortlisted'] : [])] : []),
+    ...(lead && BEFORE_SUBMISSION.includes(bid.status) && bid.deadline && Date.parse(bid.deadline) < Date.now() ? ['deadline_missed'] : []),
+    ...((lead || access.admin) && [...BEFORE_SUBMISSION, 'submitted'].includes(bid.status) ? ['cancelled'] : []),
+  ];
+
+  return (
+    <Card>
+      <CardHeader className="pb-2"><CardTitle className="text-base">Progress</CardTitle></CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        <ol className="flex flex-wrap gap-2">
+          {STAGES.map((s, i) => (
+            <li key={s} className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs ${i < reached ? 'bg-green-100 text-green-800' : i === reached && reached > 0 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+              {i < reached && <Check className="h-3 w-3" />}{s}
+            </li>
+          ))}
+        </ol>
+        {parent && <p>Linked to <button type="button" className="underline" onClick={() => open(parent.id)}>BD {parent.bd_no} · {parent.title}</button></p>}
+        {linked && <p>Follow-on record: <button type="button" className="underline" onClick={() => open(linked.id)}>BD {linked.bd_no}</button></p>}
+        {bid.client_submitted_at && <p>Submitted {new Date(bid.client_submitted_at).toLocaleString()} · {bid.submission_method} · {bid.submission_proof}</p>}
+        {bid.outcome_reason && <p>Reason: {bid.outcome_reason}</p>}
+        {bid.lessons && <p>Lessons learned: {bid.lessons}</p>}
+
+        {tasks.length > 0 && (
+          <div className="space-y-1">
+            <div className="h-2 rounded bg-muted"><div className="h-2 rounded bg-primary" style={{ width: `${p.percent}%` }} /></div>
+            <p className="text-xs text-muted-foreground">{p.done} of {p.total} tasks ({p.percent}%)</p>
+            {tasks.map(t => (
+              <div key={t.id} className="flex flex-wrap items-center gap-2 border-t py-1">
+                <input type="checkbox" aria-label={`Done: ${t.name}`} checked={!!t.done_at} disabled={busy || !canTick(t)}
+                  onChange={e => void call('bd_task_done', { p_task: t.id, p_done: e.target.checked }, e.target.checked ? 'Task done' : 'Task reopened')} />
+                <span className={`flex-1 min-w-[200px] ${t.done_at ? 'line-through text-muted-foreground' : ''}`}>
+                  {t.kind === 'condition' && <b>Condition: </b>}{t.name}
+                  <span className="block text-xs text-muted-foreground">{ownerLabel(t.owner)}: {names(t.owner)}</span>
+                </span>
+                <span className={`text-xs ${!t.done_at && t.due && t.due < todayIso() ? 'text-red-700 font-bold' : ''}`}>{t.due ?? 'no date'}</span>
+                {(lead || access.admin) && live && !t.done_at && (
+                  <button type="button" className="text-xs underline" onClick={() => setTask({ id: t.id, name: t.name, owner: t.owner, due: t.due ?? '' })}>Edit</button>
+                )}
+              </div>
+            ))}
+            {(lead || access.admin) && bid.status === 'preparation' && !task && (
+              <Button type="button" size="sm" variant="outline" onClick={() => setTask({ id: null, name: '', owner: 'bd_lead', due: '' })}><Plus className="h-4 w-4 mr-1" /> Add task</Button>
+            )}
+            {task && (
+              <div className="flex flex-wrap gap-2 rounded-md border p-2">
+                <Input aria-label="Task name" className="flex-1 min-w-[200px]" value={task.name} onChange={e => setTask({ ...task, name: e.target.value })} />
+                <select aria-label="Task owner" className={select} value={task.owner} onChange={e => setTask({ ...task, owner: e.target.value as BdRole })}>
+                  {OWNERS.map(o => <option key={o} value={o}>{BD_ROLES[o]}</option>)}
+                </select>
+                <Input type="date" aria-label="Task due date" className="w-40" value={task.due} onChange={e => setTask({ ...task, due: e.target.value })} />
+                <Button type="button" size="sm" disabled={busy} onClick={() => void call('bd_task_save', { p_bid: bid.id, p_task: task.id, p_name: task.name, p_owner: task.owner, p_due: task.due || null }, 'Task saved')}>Save task</Button>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setTask(null)}>Close</Button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {bid.status === 'preparation' && access.edit && (
+          <Button type="button" disabled={busy || openWork} onClick={() => void call('bd_send_to_quality', { p_id: bid.id }, 'Sent to quality check',
+            () => notifyBd(people('bd_lead'), bid, 'BD quality check needed', 'all preparation tasks are done.'))}>
+            {openWork ? 'Finish the tasks to send to quality check' : 'Send to quality check'}
+          </Button>
+        )}
+
+        {bid.status === 'quality_check' && lead && (
+          <div className="space-y-2 rounded-md border p-3">
+            <p className="font-semibold">Quality check: consistency, safeguarding, formatting, annexes</p>
+            <Textarea aria-label="Quality check comment" placeholder="Comment (required to send back)" value={comment} onChange={e => setComment(e.target.value)} />
+            <div className="flex gap-2">
+              <Button type="button" disabled={busy} onClick={() => void call('bd_quality', { p_id: bid.id, p_pass: true, p_comment: comment || null }, 'Quality check passed',
+                () => notifyBd(people('final_signer'), bid, 'BD bid waiting for your final sign-off', 'the quality check passed.'))}>Pass</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => void call('bd_quality', { p_id: bid.id, p_pass: false, p_comment: comment || null }, 'Sent back')}>Send back</Button>
+            </div>
+          </div>
+        )}
+
+        {bid.status === 'final_signoff' && !bid.signed_off_at && has('final_signer') && (
+          <div className="space-y-2 rounded-md border p-3">
+            <p className="font-semibold">Final sign-off</p>
+            {openConditions && <p className="text-amber-700">Resolve every Go condition before approving.</p>}
+            <Textarea aria-label="Sign-off comment" placeholder="Comment (required to send back)" value={comment} onChange={e => setComment(e.target.value)} />
+            <div className="flex gap-2">
+              <Button type="button" disabled={busy || openConditions} onClick={() => void call('bd_signoff', { p_id: bid.id, p_approve: true, p_comment: comment || null }, 'Signed off',
+                () => notifyBd(people('bd_lead'), bid, 'BD bid signed off', 'it is ready to submit.'))}>Approve</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => void call('bd_signoff', { p_id: bid.id, p_approve: false, p_comment: comment || null }, 'Sent back',
+                () => notifyBd(people('bd_lead'), bid, 'BD bid sent back at sign-off', comment))}>Send back</Button>
+            </div>
+          </div>
+        )}
+        {bid.status === 'final_signoff' && !bid.signed_off_at && !has('final_signer') && <p>Waiting for final sign-off: {names('final_signer')}</p>}
+        {bid.status === 'final_signoff' && !bid.signed_off_at && has('final_signer') && <p className="text-xs text-muted-foreground">You cannot sign off a bid you created or submitted.</p>}
+
+        <div className="flex flex-wrap gap-2">
+          {bid.status === 'final_signoff' && bid.signed_off_at && lead && <Button type="button" onClick={() => setAction('submission')}>Record submission</Button>}
+          {bid.status === 'submitted' && lead && <Button type="button" variant="outline" onClick={() => setAction('clarification')}>Clarification requested</Button>}
+          {results.length > 0 && <Button type="button" variant="outline" onClick={() => setAction('result')}>Record result or cancel</Button>}
+          {lead && BEFORE_SUBMISSION.includes(bid.status) && <Button type="button" variant="outline" onClick={() => setAction('deadline')}>Change deadline</Button>}
+          {access.edit && [...BEFORE_SUBMISSION].includes(bid.status) && (
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void call('bd_set_partner_review', { p_id: bid.id, p_on: !bid.partner_review }, 'Saved')}>
+              {bid.partner_review ? 'Partner review finished' : 'Flag partner review'}
+            </Button>
+          )}
+          {access.edit && !linked && ['shortlisted', 'lost', 'no_go', 'cancelled', 'deadline_missed'].includes(bid.status) && (
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void call('bd_copy_bid', { p_id: bid.id }, 'Linked record created', id => open(id))}>
+              {bid.status === 'shortlisted' ? 'Open the RFP record' : 'Re-advertised: open linked record'}
+            </Button>
+          )}
+        </div>
+
+        {action && (
+          <div className="space-y-2 rounded-md border p-3">
+            {action === 'submission' && (
+              <>
+                <div className="grid gap-2 sm:grid-cols-3">{field('at', 'Date and time (your time)', 'datetime-local')}{field('method', 'Method (portal, email, hand)')}{field('proof', 'Proof (reference number)')}</div>
+                <Button type="button" disabled={busy || !f.at || !f.method || !f.proof} onClick={() => void call('bd_record_submission', { p_id: bid.id, p_at: new Date(f.at).toISOString(), p_method: f.method, p_proof: f.proof }, 'Submission recorded')}>Save submission</Button>
+              </>
+            )}
+            {action === 'result' && (
+              <>
+                <select aria-label="Result" className={select} value={f.outcome ?? ''} onChange={e => setF({ ...f, outcome: e.target.value })}>
+                  <option value="">Choose…</option>
+                  {results.map(r => <option key={r} value={r}>{RESULT_LABELS[r]}</option>)}
+                </select>
+                {field('reason', f.outcome === 'won' ? 'Reason (optional)' : 'Reason (required)')}
+                {field('lessons', 'Lessons learned')}
+                <Button type="button" disabled={busy || !f.outcome} onClick={() => confirm(`Record "${RESULT_LABELS[f.outcome]}"? This cannot be undone.`)
+                  && void call('bd_record_result', { p_id: bid.id, p_outcome: f.outcome, p_reason: f.reason || null, p_lessons: f.lessons || null }, 'Result recorded')}>Save result</Button>
+              </>
+            )}
+            {action === 'deadline' && (
+              <>
+                <p className="text-xs text-muted-foreground">Time zone: UTC{bid.deadline_offset}. Open task dates move by the same number of days.</p>
+                {field('deadline', 'New deadline', 'datetime-local')}{field('reason', 'Reason')}
+                <Button type="button" disabled={busy || !f.deadline || !f.reason} onClick={() => void call('bd_change_deadline', { p_id: bid.id, p_deadline: `${f.deadline}:00${bid.deadline_offset ?? '+00:00'}`, p_offset: bid.deadline_offset, p_reason: f.reason }, 'Deadline changed',
+                  () => notifyBd([...new Set(tasks.flatMap(t => people(t.owner)))], bid, 'BD deadline changed', f.reason))}>Save deadline</Button>
+              </>
+            )}
+            {action === 'clarification' && (
+              <>
+                {field('note', 'What is asked')}{field('due', 'Answer due', 'date')}
+                <Button type="button" disabled={busy || !f.note || !f.due} onClick={() => void call('bd_clarification', { p_id: bid.id, p_due: f.due, p_note: f.note }, 'Clarification task added')}>Add task</Button>
+              </>
+            )}
+            <Button type="button" size="sm" variant="ghost" onClick={close}>Close</Button>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}

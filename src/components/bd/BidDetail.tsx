@@ -6,8 +6,9 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';
 import type { BdAccess } from '@/hooks/use-bd-access';
-import { STATUS_LABELS, deadlineLocal, goLabel, ownerLabel, type Bid, type Row } from '@/lib/bd/bids';
+import { STATUS_LABELS, deadlineLocal, goLabel, ownerLabel, statusLabel, type Bid, type Row } from '@/lib/bd/bids';
 import type { BdRole } from '@/lib/bd/settings';
+import { Delivery } from './Delivery';
 import { Attachments } from './Attachments';
 import { db, notifyBd, type BdData } from './data';
 
@@ -18,8 +19,9 @@ function Block({ title, children }: { title: string; children: React.ReactNode }
   return <Card><CardHeader className="pb-2"><CardTitle className="text-base">{title}</CardTitle></CardHeader><CardContent className="space-y-2 text-sm">{children}</CardContent></Card>;
 }
 
-export function BidDetail({ bid, data, access, onBack, onEdit, reload }: {
+export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
   bid: Bid; data: BdData; access: BdAccess; onBack: () => void; onEdit: () => void; reload: () => Promise<void>;
+  open: (id: string) => void;
 }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
@@ -63,6 +65,9 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload }: {
     'Decision recorded',
     status => {
       const team = [...primary('bd_lead'), ...primary('bd_member')];
+      if (status === 'preparation') {
+        notifyBd([...new Set(bid.tasks.flatMap(t => primary(t.owner)))], bid, 'BD bid selected: you have tasks', 'open the bid to see your tasks and dates.');
+      }
       const people = status === 'hold' ? [...team, ...decisions.filter(d => d.version === bid.version).map(d => d.approver_id)] : team;
       notifyBd(people, bid, `BD bid: ${STATUS_LABELS[status]}`, status === 'hold' ? 'the approvers disagree; please arrange a 10-minute call.' : `decision recorded (${DECISIONS[decision]}).`);
       setComment(''); setConditions('');
@@ -83,7 +88,8 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload }: {
       <Button type="button" variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4 mr-1" /> Back</Button>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-lg font-bold">BD {bid.bd_no} · {bid.title}</h2>
-        <Badge variant="secondary">{STATUS_LABELS[bid.status]}</Badge>
+        <Badge variant="secondary">{statusLabel(bid)}</Badge>
+        {bid.partner_review && <Badge variant="outline">Partner review</Badge>}
         {bid.score !== null && <Badge variant="outline">Score {bid.score} · {bid.rag?.toUpperCase()} · {bid.approvals_needed} approval(s)</Badge>}
         {bid.version > 1 && <Badge variant="outline">Version {bid.version}</Badge>}
       </div>
@@ -118,6 +124,8 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload }: {
         </Block>
       )}
 
+      <Delivery bid={bid} data={data} access={access} busy={busy} run={run} open={open} />
+
       <Block title="Opportunity">
         <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
           {info.filter(([, v]) => v).map(([l, v]) => <div key={l}><dt className="text-xs text-muted-foreground">{l}</dt><dd>{String(v)}</dd></div>)}
@@ -141,13 +149,15 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload }: {
         </Block>
       )}
 
-      <Block title="Task dates">
-        {bid.tasks.length === 0 && <p className="text-muted-foreground">No dates yet.</p>}
-        {bid.tasks.map((t, i) => <p key={i}>{t.due} · {t.name} · <span className="text-muted-foreground">{ownerLabel(t.owner)}: {data.members.filter(m => m.role === (t.owner as BdRole)).map(m => who(m.user_id)).join(', ') || 'not chosen'}</span></p>)}
-        {bid.weekend_working && <p className="text-amber-700">Weekend working (online) is on.</p>}
-      </Block>
+      {!data.tasks.some(t => t.bid_id === bid.id) && (
+        <Block title="Suggested task dates">
+          {bid.tasks.length === 0 && <p className="text-muted-foreground">No dates yet.</p>}
+          {bid.tasks.map((t, i) => <p key={i}>{t.due} · {t.name} · <span className="text-muted-foreground">{ownerLabel(t.owner)}: {data.members.filter(m => m.role === (t.owner as BdRole)).map(m => who(m.user_id)).join(', ') || 'not chosen'}</span></p>)}
+          {bid.weekend_working && <p className="text-amber-700">Weekend working (online) is on.</p>}
+        </Block>
+      )}
 
-      <Block title="Files"><Attachments bidId={bid.id} editable={editable} /></Block>
+      <Block title="Files"><Attachments bidId={bid.id} editable={editable} canAdd={access.edit && !!['preparation', 'quality_check', 'final_signoff', 'submitted'].includes(bid.status)} /></Block>
 
       <Block title="Challenges and next steps">
         {access.edit ? (

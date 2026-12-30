@@ -9,6 +9,11 @@ const bid = {
   deadline: '2099-01-05T10:00:00Z', deadline_offset: '+02:00', form: {}, tasks: [], conditions: [], version: 1, score: 100, rag: 'green',
   approvals_needed: 1, criteria: [{ label: 'Core?', weight: 100, answer: true, note: '' }], updated_at: 'u', estimated_value: null,
 };
+const running = { ...bid, id: 'b2', bd_no: 2, status: 'preparation', title: 'Running bid' };
+const tasks = [
+  { id: 't1', bid_id: 'b2', name: 'Budget', owner: 'owner_finance', due: '2099-01-01', kind: 'work', done_at: null, position: 1 },
+  { id: 't2', bid_id: 'b2', name: 'Kickoff', owner: 'bd_lead', due: '2098-12-01', kind: 'work', done_at: 'x', position: 0 },
+];
 const rpc = vi.fn(async (name: string) => ({
   data: name === 'bd_my_pending' ? [{ bid_id: 'b1', slot: 'single' }] : name === 'bd_save_bid' ? 'b1' : name === 'bd_decide' ? 'preparation' : null,
   error: null,
@@ -23,14 +28,14 @@ vi.mock('@/integrations/supabase/client', () => ({
       const q: any = {
         select: () => q, eq: () => q, order: () => q, limit: () => q,
         single: () => { one = true; return q; }, maybeSingle: () => { one = true; return q; },
-        then: (r: any) => r({ data: table === 'bd_bids' ? (one ? bid : [bid]) : table === 'bd_settings' ? { config: DEFAULT_BD_CONFIG } : [], error: null }),
+        then: (r: any) => r({ data: table === 'bd_tasks' ? tasks : table === 'bd_bids' ? (one ? bid : [bid, running]) : table === 'bd_settings' ? { config: DEFAULT_BD_CONFIG } : [], error: null }),
       };
       return q;
     },
   },
 }));
 vi.mock('@/context/AppContext', () => ({ useAppContext: () => ({ currentUser: { id: 'u1' } }) }));
-vi.mock('@/hooks/use-bd-access', () => ({ useBdAccess: () => ({ data: { admin: false, edit: true, view: true, roles: [] }, isLoading: false, error: null }) }));
+vi.mock('@/hooks/use-bd-access', () => ({ useBdAccess: () => ({ data: { admin: false, edit: true, view: true, roles: ['bd_lead'] }, isLoading: false, error: null }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/components/auth/ReportExportGate', () => ({ ReportExportGate: () => null }));
 vi.mock('@/pages/BdPipelineSettings', () => ({ default: () => null }));
@@ -53,7 +58,7 @@ describe('BD Pipeline screens', () => {
     expect(await screen.findByText('Challenges and next steps')).toBeTruthy();
     a.unmount();
     show('/bd-pipeline?tab=selected');
-    expect(await screen.findByText(/No selected projects yet/)).toBeTruthy();
+    expect(await screen.findByText('1 of 2 tasks (50%)')).toBeTruthy();
   });
   it('saves a new opportunity through the four steps', async () => {
     show('/bd-pipeline?bid=new');
@@ -64,5 +69,11 @@ describe('BD Pipeline screens', () => {
     fireEvent.click(screen.getByText('Save draft'));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('bd_save_bid',
       expect.objectContaining({ p_bid: expect.objectContaining({ title: 'New one', deadline: '2099-03-02T17:00:00+02:00' }) })));
+  });
+  it('lets the lead tick a task and holds quality check until all are done', async () => {
+    show('/bd-pipeline?bid=b2');
+    expect(await screen.findByText('Finish the tasks to send to quality check')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Done: Budget'));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('bd_task_done', { p_task: 't1', p_done: true }));
   });
 });

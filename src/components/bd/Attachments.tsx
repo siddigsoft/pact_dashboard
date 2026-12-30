@@ -5,7 +5,7 @@ import { useToast } from '@/hooks/use-toast';
 import { db } from './data';
 
 /** Files are stored as <bid id>/<time>__<name>; the database decides who may read or change them. */
-export function Attachments({ bidId, editable }: { bidId: string; editable: boolean }) {
+export function Attachments({ bidId, editable, canAdd = false }: { bidId: string; editable: boolean; canAdd?: boolean }) {
   const { toast } = useToast();
   const [files, setFiles] = useState<{ name: string }[]>([]);
   const bucket = db.storage.from('bd-attachments');
@@ -48,9 +48,9 @@ export function Attachments({ bidId, editable }: { bidId: string; editable: bool
           {editable && <Button type="button" size="icon" variant="ghost" aria-label="Remove file" onClick={() => void remove(f.name)}><Trash2 className="h-4 w-4" /></Button>}
         </div>
       ))}
-      {editable && (
+      {(editable || canAdd) && (
         <label className="inline-flex items-center gap-1 text-sm font-medium cursor-pointer underline">
-          <Upload className="h-4 w-4" /> Attach RFP, ToR or other files
+          <Upload className="h-4 w-4" /> {editable ? 'Attach RFP, ToR or other files' : 'Add proof or supporting files'}
           <input type="file" multiple className="hidden" onChange={e => { void upload(e.target.files); e.target.value = ''; }} />
         </label>
       )}
