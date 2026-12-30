@@ -45,7 +45,7 @@ export interface BdConfig {
 /** Always required: the name to save a draft, the rest to send for Go/No-Go. */
 export const FIXED_REQUIRED = ['title', 'client_name', 'category', 'deadline'];
 export const OPTIONAL_FIELDS: [string, string][] = [
-  ['client_type', 'Client type'], ['country', 'Country or area'], ['objective', 'Objective'], ['sectors', 'Sectors'],
+  ['submission_type', 'Submission type'], ['priority', 'Priority'], ['currency', 'Currency'], ['client_type', 'Client type'], ['country', 'Country or area'], ['objective', 'Objective'], ['sectors', 'Sectors'],
   ['assignment_type', 'Assignment type'], ['duration', 'Expected duration'], ['language', 'Proposal language'], ['channel', 'Submission channel'],
   ['start_date', 'Start date'], ['estimated_value', 'Estimated value'], ['task_responsible', 'Task responsible'],
   ['supporting_team', 'Supporting team'], ['referrals', 'Referred by'],

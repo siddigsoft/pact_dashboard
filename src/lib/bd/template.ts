@@ -116,6 +116,7 @@ export async function buildTemplate(context: TemplateContext): Promise<Workbook>
   const needed = new Set([...FIXED_REQUIRED, ...context.config.required]);
   needed.add('deadline_date');
   needed.add('deadline_time');
+  needed.add('zone');
   const star = (id: string, label: string) => (needed.has(id) ? `${label} *` : label);
   const red = (cell: Cell) => { if (String(cell.value).endsWith(' *')) cell.font = { ...cell.font, color: { argb: 'FFB42318' } }; };
   const banner = (value: string, height: number, font: Partial<Font>, argb?: string) => {

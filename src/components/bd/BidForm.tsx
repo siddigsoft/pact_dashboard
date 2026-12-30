@@ -7,7 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { latestCv } from '@/lib/bd/experts';
 import { AFFILIATIONS, OFFSETS, SUBMISSION_TYPES, buildTemplate, readTemplate, type TemplateContext } from '@/lib/bd/template';
 import { approvalsNeeded, deadlineLocal, ownerLabel, scoreBid, suggestTasks, todayIso, daysLeft, type Bid, type BidFormData, type Criterion, type Row } from '@/lib/bd/bids';
-import { BD_ROLES, FIXED_REQUIRED, criteriaFor, missingRequired } from '@/lib/bd/settings';
+import { BD_ROLES, FIXED_REQUIRED, criteriaFor, mergeBdConfig, missingRequired } from '@/lib/bd/settings';
 import { Attachments } from './Attachments';
 import { KeyExperts } from './KeyExperts';
 import { db, type BdData } from './data';
@@ -98,15 +98,19 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
   const context = (): TemplateContext => ({ config, clients: donors.map(d => d.name), people: accounts });
   const getTemplate = async () => {
     try {
-      const book = await buildTemplate(context());
+      // Someone may have changed the settings since this page was opened
+      const { data: saved } = await db.from('bd_settings').select('config').eq('id', 1).maybeSingle();
+      const book = await buildTemplate({ ...context(), config: saved ? mergeBdConfig(saved.config) : config });
       const url = URL.createObjectURL(new Blob([await book.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-      const link = Object.assign(document.createElement('a'), { href: url, download: 'PACT_BD_opportunity_template.xlsx' });
+      // Dated, so a new download is not mistaken for an older copy
+      const file = `PACT_BD_template_${todayIso()}_${new Date().toTimeString().slice(0, 5).replace(':', '')}.xlsx`;
+      const link = Object.assign(document.createElement('a'), { href: url, download: file });
       document.body.appendChild(link);
       link.click();
       link.remove();
       // Some browsers start the download after the click returns
       setTimeout(() => URL.revokeObjectURL(url), 30_000);
-      toast({ title: 'Template downloaded', description: 'Look in your Downloads folder for PACT_BD_opportunity_template.xlsx.', variant: 'success' });
+      toast({ title: 'Template downloaded', description: `Look in your Downloads folder for ${file}.`, variant: 'success' });
     } catch (e) {
       toast({ title: 'Could not create the template', description: (e as Error).message, variant: 'destructive' });
     }
@@ -284,7 +288,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
             </Panel>
             <Panel title="Type and priority" icon={Flag}>
               <div className="grid gap-3 md:grid-cols-3">
-                <Field label="Submission type">
+                <Field label={mark('submission_type', 'Submission type')}>
                   <select className={select} value={v.submission_type ?? ''} onChange={e => set({ submission_type: e.target.value })}>
                     {SUBMISSION_TYPES.map(t => <option key={t}>{t}</option>)}
                   </select>
@@ -311,7 +315,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
                 <Field label={mark('estimated_value', 'Estimated value')}>
                   <Input type="number" min={0} value={v.estimated_value ?? ''} onChange={e => set({ estimated_value: e.target.value === '' ? null : Number(e.target.value) })} />
                 </Field>
-                <Field label="Currency">
+                <Field label={mark('currency', 'Currency')}>
                   <select className={select} value={v.currency ?? ''} onChange={e => set({ currency: e.target.value })}>
                     {[...new Set([config.approvals.currency, 'USD', 'EUR', 'GBP', 'SDG', 'UGX', 'KES', 'CHF', v.currency].filter(Boolean) as string[])].map(c => <option key={c}>{c}</option>)}
                   </select>

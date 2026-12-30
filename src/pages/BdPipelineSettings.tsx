@@ -42,7 +42,7 @@ function Num({ label, value, onChange }: { label: string; value: number; onChang
   );
 }
 
-export default function BdPipelineSettings() {
+export default function BdPipelineSettings({ onSaved }: { onSaved?: () => void } = {}) {
   const { toast } = useToast();
   const { isSuperAdmin, hasAnyRole } = useAuthorization();
   const isAdmin = isSuperAdmin() || hasAnyRole(['admin', 'Admin']);
@@ -126,6 +126,8 @@ export default function BdPipelineSettings() {
     setUpdatedAt(data);
     toast({ title: 'Settings saved', description: `Saved in ${((performance.now() - started) / 1000).toFixed(1)} seconds.`, variant: 'success' });
     void load();
+    // The rest of the pipeline (form, Excel template) uses the new settings straight away
+    onSaved?.();
   };
 
   const options = (exclude: string[] = []) =>

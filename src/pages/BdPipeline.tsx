@@ -57,7 +57,7 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
   const bid = data?.bids.find(b => b.id === bidId);
 
   let body: React.ReactNode;
-  if (tab === 'settings') body = <><BdPipelineSettings />{access.admin && <ReminderSettings />}</>;
+  if (tab === 'settings') body = <><BdPipelineSettings onSaved={() => void reload()} />{access.admin && <ReminderSettings />}</>;
   else if (problem) body = <div className="space-y-2"><p className="text-sm text-destructive">{problem}</p><Button type="button" variant="outline" onClick={() => void reload()}>Reload</Button></div>;
   else if (!data) body = <ScreenSkeleton shape={bidId ? 'form' : tab === 'register' || tab === 'experts' ? 'table' : tab === 'selected' ? 'cards' : 'dashboard'} />;
   else if (tab === 'experts' && tabs.some(t => t.key === 'experts') && !bidId) body = (
