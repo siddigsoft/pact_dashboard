@@ -116,7 +116,7 @@ export function Attachments({ bidId, editable, canAdd = false, category, submiss
   };
   const group = (title: string, docs: DocItem[]) => (
     <div className="overflow-hidden rounded-lg border">
-      <p className="border-b bg-[#0F2041] px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-white">{title}</p>
+      <p className="border-b bg-slate-100 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[#0F2041] dark:bg-muted dark:text-foreground">{title}</p>
       <ul className="divide-y">{docs.map(d => row(d.key, d.name, d.hint, d.ifAsked))}</ul>
     </div>
   );

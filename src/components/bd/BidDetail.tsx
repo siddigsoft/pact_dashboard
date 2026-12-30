@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { ActionButton, LineSkeleton, Panel } from './ui';
 import { useToast } from '@/hooks/use-toast';
 import type { BdAccess } from '@/hooks/use-bd-access';
-import { STATUS_LABELS, deadlineLocal, goLabel, ownerLabel, statusLabel, type Bid, type Row } from '@/lib/bd/bids';
+import { STATUS_LABELS, daysLeft, deadlineLocal, goLabel, ownerLabel, statusLabel, type Bid, type Row } from '@/lib/bd/bids';
 import { criteriaFor, missingRequired, type BdRole } from '@/lib/bd/settings';
 import { Delivery } from './Delivery';
 import { CrmPanel } from './CrmPanel';
@@ -17,6 +17,10 @@ import { db, notifyBd, type BdData } from './data';
 const DECISIONS: Record<string, string> = { go: 'Go', conditional_go: 'Conditional Go', return: 'Return', no_go: 'No-Go' };
 const SLOTS: Record<string, string> = { single: 'Approver', business: 'Business or technical lead', executive: 'Executive or finance lead', final: 'Final signer' };
 
+const COLUMN_LABELS: Record<string, string> = {
+  name: 'Name', position: 'Position', profession: 'Profession', role: 'Role', experience: 'Experience', cv: 'CV', task: 'Phase or task', deliverable: 'Deliverable',
+  duration: 'Duration', payment: 'Payment %', competency: 'Core competency', country: 'Country', contact: 'Contact', section: 'Section', deadline: 'Deadline', affiliation: 'Affiliation',
+};
 const Block = ({ title, icon, children }: { title: string; icon: LucideIcon; children: React.ReactNode }) => <Panel title={title} icon={icon} body="space-y-2">{children}</Panel>;
 
 export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
@@ -95,22 +99,46 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
   const matched = bid.criteria.map(c => ({ ...c, weight: standard.find(d => d.label === c.label)?.weight }));
   const defaultScore = matched.length === standard.length && matched.every(c => c.weight !== undefined && c.answer !== null)
     ? matched.reduce((sum, c) => sum + (c.answer ? c.weight! : 0), 0) : null;
+  const left = daysLeft(bid);
+  const facts: [string, string, string?][] = [
+    ['Client', bid.client_name ?? '', bid.country ?? undefined],
+    ['Deadline', bid.deadline ? deadlineLocal(bid.deadline, bid.deadline_offset).replace('T', ' ') : '',
+      left === null ? undefined : left < 0 ? 'Passed' : `${left} day(s) left`],
+    ['Estimated value', bid.estimated_value ? `${bid.currency} ${Number(bid.estimated_value).toLocaleString()}` : ''],
+    ['Priority', bid.priority ?? '', bid.task_responsible ? `Lead: ${bid.task_responsible}` : undefined],
+  ];
   const tables: [string, Row[] | undefined][] = [['Key experts', f.experts], ['Supporting roles', f.support], ['Deliverables', f.deliverables], ['Consortium partners', f.partners], ['Writing assignments', f.writing]];
 
   return (
     <div className="space-y-4">
       <Button type="button" variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="h-4 w-4 mr-1" /> Back</Button>
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-lg font-bold">BD {bid.bd_no} · {bid.title}</h2>
-        <Badge variant="secondary">{statusLabel(bid)}</Badge>
-        {bid.partner_review && <Badge variant="outline">Partner review</Badge>}
-        {bid.score !== null && <Badge variant="outline">Score {bid.score} · {bid.rag?.toUpperCase()} · {bid.approvals_needed} approval(s)</Badge>}
-        {bid.version > 1 && <Badge variant="outline">Version {bid.version}</Badge>}
-      </div>
-      <div className="flex flex-wrap gap-2">
-        {editable && <Button type="button" variant="outline" onClick={onEdit}><Pencil className="h-4 w-4 mr-1" /> Edit</Button>}
-        {editable && <ActionButton disabled={busy || !data.saved} onClick={submit}><Send className="h-4 w-4 mr-1" /> Send for Go/No-Go</ActionButton>}
-        {access.admin && bid.status === 'no_go' && <Button type="button" variant="outline" disabled={busy} onClick={() => confirm('Reopen this No-Go?') && void run(db.rpc('bd_reopen', { p_id: bid.id }), 'Reopened')}>Reopen</Button>}
+      <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-l-4 border-teal-600 p-4">
+          <div className="min-w-0 space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-700">{bid.submission_type ?? 'Opportunity'}{bid.category ? ` · ${bid.category}` : ''}</p>
+            <h2 className="text-xl font-bold text-[#0F2041] dark:text-foreground">BD {bid.bd_no} · {bid.title}</h2>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge className="bg-[#1D3461] text-white hover:bg-[#1D3461]">{statusLabel(bid)}</Badge>
+              {bid.partner_review && <Badge variant="outline">Partner review</Badge>}
+              {bid.score !== null && <Badge variant="outline">Score {bid.score} · {bid.rag?.toUpperCase()} · {bid.approvals_needed} approval(s)</Badge>}
+              {bid.version > 1 && <Badge variant="outline">Version {bid.version}</Badge>}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {editable && <Button type="button" variant="outline" onClick={onEdit}><Pencil className="h-4 w-4 mr-1" /> Edit</Button>}
+            {editable && <ActionButton disabled={busy || !data.saved} onClick={submit}><Send className="h-4 w-4 mr-1" /> Send for Go/No-Go</ActionButton>}
+            {access.admin && bid.status === 'no_go' && <Button type="button" variant="outline" disabled={busy} onClick={() => confirm('Reopen this No-Go?') && void run(db.rpc('bd_reopen', { p_id: bid.id }), 'Reopened')}>Reopen</Button>}
+          </div>
+        </div>
+        <dl className="grid grid-cols-2 gap-px border-t bg-border lg:grid-cols-4">
+          {facts.map(([label, value, note]) => (
+            <div key={label} className="bg-slate-50 px-4 py-2.5 dark:bg-muted">
+              <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</dt>
+              <dd className="truncate text-sm font-semibold text-[#0F2041] dark:text-foreground">{value || '—'}</dd>
+              {note && <dd className="text-[11px] text-muted-foreground">{note}</dd>}
+            </div>
+          ))}
+        </dl>
       </div>
       {editable && !data.saved && <p className="text-xs text-destructive">An administrator must save the BD settings before bids can be sent.</p>}
 
@@ -143,16 +171,29 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
       <Delivery bid={bid} data={data} access={access} busy={busy} run={run} open={open} reload={reload} />
 
       <Block title="Opportunity" icon={ClipboardList}>
-        <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
-          {info.filter(([, v]) => v).map(([l, v]) => <div key={l}><dt className="text-xs text-muted-foreground">{l}</dt><dd>{String(v)}</dd></div>)}
+        <dl className="grid overflow-hidden rounded-lg border sm:grid-cols-2 lg:grid-cols-3">
+          {info.map(([l, v]) => (
+            <div key={l} className="-mb-px -mr-px border-b border-r px-3 py-2">
+              <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{l}</dt>
+              <dd className={v ? 'font-medium' : 'text-muted-foreground'}>{v ? String(v) : '—'}</dd>
+            </div>
+          ))}
         </dl>
         {([['About', f.about], ['Purpose', f.purpose], ['Rationale', f.rationale], ['Scope of work', f.sow]] as const).filter(([, v]) => v).map(([l, v]) => (
-          <div key={l}><p className="text-xs text-muted-foreground">{l}</p><p className="whitespace-pre-wrap">{v}</p></div>
+          <div key={l} className="rounded-lg border-l-4 border-teal-600 bg-muted/40 px-3 py-2"><p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{l}</p><p className="whitespace-pre-wrap">{v}</p></div>
         ))}
       </Block>
 
       <Block title="Selection checks" icon={Target}>
-        {bid.criteria.map((c, i) => <p key={i}>{c.answer === null ? '—' : c.answer ? 'Yes' : 'No'} · {c.label} ({c.weight}){c.note && <span className="text-muted-foreground"> · {c.note}</span>}</p>)}
+        <ul className="divide-y overflow-hidden rounded-lg border">
+          {bid.criteria.map((c, i) => (
+            <li key={i} className="flex items-center gap-3 px-3 py-2">
+              <span className={`w-10 shrink-0 rounded-md py-0.5 text-center text-xs font-bold ${c.answer === null ? 'bg-muted text-muted-foreground' : c.answer ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>{c.answer === null ? '—' : c.answer ? 'Yes' : 'No'}</span>
+              <span className="min-w-0 flex-1">{c.label}{c.note && <span className="block text-xs text-muted-foreground">{c.note}</span>}</span>
+              <span className="shrink-0 text-xs font-semibold text-muted-foreground">Weight {c.weight}</span>
+            </li>
+          ))}
+        </ul>
         {defaultScore !== null && bid.score !== null && defaultScore !== bid.score && <p>Score with the default weights: {defaultScore} (with this bid's weights: {bid.score})</p>}
         {bid.weights_reason && <p className="text-muted-foreground">Checks changed from the default: {bid.weights_reason}</p>}
         {[bid.new_client && 'New client', bid.new_geography && 'New country or area', bid.new_consortium && 'New consortium partner', bid.above_threshold && 'Above budget threshold', bid.require_two && `Two approvals requested: ${bid.require_two_reason}`].filter(Boolean).map(t => <p key={String(t)}>• {t}</p>)}
@@ -160,9 +201,22 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
 
       {tables.some(([, rows]) => rows?.length) && (
         <Block title="Team and delivery" icon={Users}>
-          {tables.filter(([, rows]) => rows?.length).map(([title, rows]) => (
-            <div key={title}><p className="font-semibold">{title}</p>{rows!.map((r, i) => <p key={i}>{Object.entries(r).filter(([k, v]) => k !== 'expert_id' && v).map(([, v]) => v).join(' · ')}</p>)}</div>
-          ))}
+          {tables.filter(([, rows]) => rows?.length).map(([title, rows]) => {
+            const columns = [...new Set(rows!.flatMap(r => Object.keys(r).filter(k => k !== 'expert_id' && r[k])))];
+            return (
+              <div key={title} className="space-y-1">
+                <p className="font-semibold text-[#0F2041] dark:text-foreground">{title}</p>
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-100 text-left text-[11px] uppercase tracking-wide text-[#0F2041] dark:bg-muted dark:text-foreground">
+                      <tr>{columns.map(c => <th key={c} className="px-3 py-1.5">{COLUMN_LABELS[c] ?? c}</th>)}</tr>
+                    </thead>
+                    <tbody className="divide-y">{rows!.map((r, i) => <tr key={i}>{columns.map(c => <td key={c} className="px-3 py-1.5 align-top">{r[c] || '—'}</td>)}</tr>)}</tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })}
         </Block>
       )}
 
@@ -189,7 +243,17 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
 
       <Block title="History" icon={History}>
         {!activity && <LineSkeleton />}
-        {activity?.map(a => <p key={a.id} className="text-xs">{new Date(a.at).toLocaleString()} · {who(a.actor)} · {a.action}{a.detail ? ` · ${a.detail}` : ''}</p>)}
+        {activity && (
+          <ol className="ml-1.5 space-y-3 border-l-2 border-slate-200 dark:border-border">
+            {activity.map(a => (
+              <li key={a.id} className="relative pl-4">
+                <span className="absolute -left-[5px] top-1.5 h-2 w-2 rounded-full bg-teal-600" />
+                <p className="text-sm font-medium">{a.action}{a.detail ? ` · ${a.detail}` : ''}</p>
+                <p className="text-xs text-muted-foreground">{who(a.actor)} · {new Date(a.at).toLocaleString()}</p>
+              </li>
+            ))}
+          </ol>
+        )}
       </Block>
     </div>
   );

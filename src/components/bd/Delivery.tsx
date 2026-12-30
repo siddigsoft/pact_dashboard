@@ -62,12 +62,19 @@ export function Delivery({ bid, data, access, busy, run, open, reload }: {
 
   return (
     <Panel title="Progress" icon={ListChecks} body="space-y-3">
-        <ol className="flex flex-wrap gap-2">
-          {STAGES.map((s, i) => (
-            <li key={s} className={`flex items-center gap-1 rounded-full px-3 py-1 text-xs ${i < reached ? 'bg-green-100 text-green-800' : i === reached && reached > 0 ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
-              {i < reached && <Check className="h-3 w-3" />}{s}
-            </li>
-          ))}
+        <ol className="grid grid-cols-3 gap-y-3 md:grid-cols-6">
+          {STAGES.map((s, i) => {
+            const state = i < reached ? 'done' : i === reached && reached > 0 ? 'now' : 'next';
+            return (
+              <li key={s} className="relative flex flex-col items-center gap-1 text-center" aria-current={state === 'now' ? 'step' : undefined}>
+                {i > 0 && <span aria-hidden className={`absolute right-1/2 top-3.5 hidden h-0.5 w-full md:block ${i <= reached ? 'bg-teal-600' : 'bg-slate-200 dark:bg-muted'}`} />}
+                <span className={`relative flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${state === 'done' ? 'bg-teal-600 text-white' : state === 'now' ? 'bg-[#1D3461] text-white ring-4 ring-[#1D3461]/20' : 'border-2 border-slate-200 bg-card text-muted-foreground dark:border-muted'}`}>
+                  {state === 'done' ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                </span>
+                <span className={`text-xs ${state === 'next' ? 'text-muted-foreground' : 'font-semibold'}`}>{s}</span>
+              </li>
+            );
+          })}
         </ol>
         {parent && <p>Linked to <button type="button" className="underline" onClick={() => open(parent.id)}>BD {parent.bd_no} · {parent.title}</button></p>}
         {linked && <p>Follow-on record: <button type="button" className="underline" onClick={() => open(linked.id)}>BD {linked.bd_no}</button></p>}
@@ -182,7 +189,7 @@ export function Delivery({ bid, data, access, busy, run, open, reload }: {
           </div>
         )}
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 border-t pt-3 empty:hidden">
           {bid.status === 'final_signoff' && bid.signed_off_at && lead && <Button type="button" onClick={() => setAction('submission')}>Record submission</Button>}
           {bid.status === 'submitted' && lead && <Button type="button" variant="outline" onClick={() => setAction('clarification')}>Clarification requested</Button>}
           {results.length > 0 && <Button type="button" variant="outline" onClick={() => setAction('result')}>Record result or cancel</Button>}

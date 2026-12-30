@@ -16,7 +16,7 @@ import { useBdData } from '@/components/bd/data';
 import { Experts } from '@/components/bd/Experts';
 import { Reports } from '@/components/bd/Reports';
 import { ReminderSettings } from '@/components/bd/ReminderSettings';
-import { LoadingBar, ScreenSkeleton } from '@/components/bd/ui';
+import { LoadingBar, ScreenSkeleton, BD_BUTTONS } from '@/components/bd/ui';
 import BdPipelineSettings from './BdPipelineSettings';
 
 const Message = ({ text }: { text: string }) => <p className="p-6 text-sm">{text}</p>;
@@ -72,7 +72,7 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
   else body = <Overview data={data} open={open} userId={userId} create={create} />;
 
   return (
-    <div className="p-4 md:p-6 space-y-4">
+    <div className={`p-4 md:p-6 space-y-4 ${BD_BUTTONS}`}>
       <div className="rounded-xl bg-gradient-to-r from-[#0F2041] via-[#1D3461] to-[#0f5e59] p-5 text-white shadow-sm">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-200">
           <Briefcase className="h-3 w-3" />Business development

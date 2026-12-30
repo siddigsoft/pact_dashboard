@@ -38,13 +38,16 @@ export function Kpi({ label, value, note, icon: Icon, tone, bar, onClick, active
 
 export const KpiRow = ({ children }: { children: React.ReactNode }) => <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{children}</div>;
 
+/** Buttons inside the BD Pipeline: squared corners and PACT navy instead of black pills. */
+export const BD_BUTTONS = '[&_button.rounded-full]:rounded-md [&_button.bg-black]:!bg-[#1D3461] [&_button.bg-black]:!text-white [&_button.bg-black:hover]:!bg-[#0F2041] [&_button.text-sm]:font-semibold';
+
 export function Panel({ title, icon: Icon, children, className, body }: {
   title: React.ReactNode; icon?: LucideIcon; children: React.ReactNode; className?: string; body?: string;
 }) {
   return (
-    <Card className={cn('rounded-xl shadow-sm', className)}>
-      <CardHeader className="pb-2"><CardTitle className="flex items-center gap-2 text-sm text-[#0F2041] dark:text-foreground">{Icon && <Icon className="h-4 w-4" />}{title}</CardTitle></CardHeader>
-      <CardContent className={cn('space-y-1 text-sm', body)}>{children}</CardContent>
+    <Card className={cn('overflow-hidden rounded-xl shadow-sm', className)}>
+      <CardHeader className="space-y-0 bg-[#0F2041] px-4 py-2.5"><CardTitle className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-white">{Icon && <Icon className="h-4 w-4 text-emerald-300" />}{title}</CardTitle></CardHeader>
+      <CardContent className={cn('space-y-1 p-4 text-sm', body)}>{children}</CardContent>
     </Card>
   );
 }
