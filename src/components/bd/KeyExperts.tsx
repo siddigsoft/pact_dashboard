@@ -9,7 +9,7 @@ const select = 'h-9 rounded-md border border-input bg-background px-2 text-sm';
 const COLUMNS: [string, string][] = [['name', 'Name'], ['position', 'Position'], ['profession', 'Profession'], ['role', 'Role'], ['experience', 'Experience']];
 
 /** The Key experts table on the bid form: pick from the database first, or type a new name. */
-export function KeyExperts({ data, rows, bidId, onChange }: { data: BdData; rows: Row[]; bidId: string | null; onChange: (rows: Row[]) => void }) {
+export function KeyExperts({ data, rows, bidId, onChange, savedWhen = 'when the bid is sent for Go/No-Go' }: { data: BdData; rows: Row[]; bidId: string | null; onChange: (rows: Row[]) => void; savedWhen?: string }) {
   const experts = data.experts ?? [];
   const pick = (id: string) => {
     const e = experts.find(x => x.id === id);
@@ -64,7 +64,7 @@ export function KeyExperts({ data, rows, bidId, onChange }: { data: BdData; rows
         );
       })}
       <Button type="button" size="sm" variant="outline" onClick={() => onChange([...rows, {}])}><Plus className="mr-1 h-4 w-4" />Add a new name</Button>
-      <p className="text-xs text-muted-foreground">New names are saved to the experts database when the bid is sent for Go/No-Go.</p>
+      <p className="text-xs text-muted-foreground">New names are saved to the experts database {savedWhen}.</p>
     </div>
   );
 }

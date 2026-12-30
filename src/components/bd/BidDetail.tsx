@@ -11,6 +11,7 @@ import { criteriaFor, missingRequired, type BdRole } from '@/lib/bd/settings';
 import { Delivery } from './Delivery';
 import { CrmPanel } from './CrmPanel';
 import { Attachments } from './Attachments';
+import { UpdateDelivery } from './UpdateDelivery';
 import { db, notifyBd, type BdData } from './data';
 
 const DECISIONS: Record<string, string> = { go: 'Go', conditional_go: 'Conditional Go', return: 'Return', no_go: 'No-Go' };
@@ -164,6 +165,8 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
           ))}
         </Block>
       )}
+
+      {access.edit && ['preparation', 'won'].includes(bid.status) && <UpdateDelivery bid={bid} data={data} reload={reload} />}
 
       {!data.tasks.some(t => t.bid_id === bid.id) && (
         <Block title="Suggested task dates" icon={CalendarDays}>
