@@ -90,7 +90,7 @@ export function BidForm({ bid, data, onDone }: { bid: Bid | null; data: BdData; 
     }
     setSaving(false);
     if (error) { toast({ title: 'Not saved', description: error.message, variant: 'destructive' }); return; }
-    toast({ title: 'Draft saved' });
+    toast({ title: 'Draft saved', variant: 'success' });
     if (close) onDone(savedId);
   };
 

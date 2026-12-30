@@ -45,7 +45,7 @@ export function BidDetail({ bid, data, access, onBack, onEdit, reload, open }: {
     const { data: result, error } = await call;
     setBusy(false);
     if (error) { toast({ title: 'Not done', description: error.message, variant: 'destructive' }); return; }
-    toast({ title: done });
+    toast({ title: done, variant: 'success' });
     after?.(result);
     await reload();
   };

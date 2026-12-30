@@ -12,7 +12,7 @@ const viewportVariants = cva(
   {
     variants: {
       position: {
-        'top-right': 'top-0 right-0 md:max-w-[420px] md:right-4 md:top-4',
+        'top-right': 'top-0 right-0 md:max-w-[400px]',
         'top-center': 'top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 md:max-w-[420px]',
         'bottom-right': 'bottom-0 right-0 md:max-w-[420px]',
         'bottom-left': 'bottom-0 left-0 md:max-w-[420px]',
@@ -20,7 +20,7 @@ const viewportVariants = cva(
       },
     },
     defaultVariants: {
-      position: 'top-center',
+      position: 'top-right',
     },
   }
 )
@@ -39,16 +39,16 @@ const ToastViewport = React.forwardRef<
 ToastViewport.displayName = ToastPrimitives.Viewport.displayName
 
 const toastVariants = cva(
-  "group pointer-events-auto relative flex w-full items-center justify-between overflow-hidden rounded-2xl border p-6 shadow-xl transition-all backdrop-blur-md",
+  "group pointer-events-auto relative w-full overflow-hidden rounded-xl border border-l-4 bg-white p-4 pr-12 text-slate-900 shadow-lg dark:bg-neutral-900 dark:text-slate-100",
   {
     variants: {
       variant: {
-        default: "border-white/20 bg-black/95 text-white font-medium",
-        success: "border-white/20 bg-black/95 text-white font-semibold",
-        destructive: "border-white/30 bg-black text-white font-semibold",
-        warning: "border-white/20 bg-black/90 text-white font-semibold",
-        info: "border-white/20 bg-black/95 text-white font-medium",
-        siddig: "border-white/20 bg-black/95 text-white font-medium",
+        default: "border-slate-200 border-l-[#1D3461] dark:border-neutral-700 dark:border-l-sky-400",
+        success: "border-emerald-200 border-l-emerald-600 dark:border-emerald-900 dark:border-l-emerald-500",
+        destructive: "border-rose-200 border-l-rose-600 dark:border-rose-900 dark:border-l-rose-500",
+        warning: "border-amber-200 border-l-amber-500 dark:border-amber-900 dark:border-l-amber-500",
+        info: "border-sky-200 border-l-sky-600 dark:border-sky-900 dark:border-l-sky-500",
+        siddig: "border-slate-200 border-l-[#1D3461] dark:border-neutral-700 dark:border-l-sky-400",
       },
     },
     defaultVariants: {
@@ -67,10 +67,9 @@ const Toast = React.forwardRef<
       ref={ref}
       className={cn(
         toastVariants({ variant }),
-        "data-[state=open]:animate-scale-in-center",
-        "data-[state=closed]:animate-scale-out-center",
-        "transform transition-all duration-500 ease-in-out",
-        "origin-center",
+        "data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:slide-in-from-top-4",
+        "data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-right-8",
+        "motion-reduce:animate-none",
         className
       )}
       {...props}
@@ -81,14 +80,19 @@ Toast.displayName = ToastPrimitives.Root.displayName
 
 const ToastIcon = ({ variant }: { variant?: "default" | "success" | "destructive" | "warning" | "info" | "siddig" }) => {
   const icons = {
-    default: <Info className="h-6 w-6 text-white" />,
-    success: <CheckCircle2 className="h-6 w-6 text-white" />,
-    destructive: <AlertCircle className="h-6 w-6 text-white" />,
-    warning: <AlertTriangle className="h-6 w-6 text-white" />,
-    info: <Info className="h-6 w-6 text-white" />,
-    siddig: <Info className="h-6 w-6 text-white" />
-  }
-  return icons[variant || "default"]
+    default: [Info, "bg-slate-100 text-[#1D3461] dark:bg-neutral-800 dark:text-sky-300"],
+    success: [CheckCircle2, "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"],
+    destructive: [AlertCircle, "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"],
+    warning: [AlertTriangle, "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300"],
+    info: [Info, "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300"],
+    siddig: [Info, "bg-slate-100 text-[#1D3461] dark:bg-neutral-800 dark:text-sky-300"],
+  } as const
+  const [Icon, tone] = icons[variant || "default"]
+  return (
+    <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-full", tone)}>
+      <Icon aria-hidden className="h-4 w-4" />
+    </span>
+  )
 }
 
 const ToastAction = React.forwardRef<
@@ -98,9 +102,9 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      "inline-flex min-h-11 min-w-[88px] shrink-0 items-center justify-center rounded-full border px-5 text-sm font-medium transition-all duration-200",
-      "border-white/30 bg-white text-black hover:bg-white/90 active:scale-[0.98]",
-      "mt-2 sm:mt-0 cursor-pointer",
+      "inline-flex min-h-9 min-w-[80px] shrink-0 items-center justify-center rounded-lg px-4 text-xs font-semibold transition-colors",
+      "bg-[#0F2041] text-white hover:bg-[#1D3461] dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white",
+      "cursor-pointer",
       className
     )}
     data-testid={props["data-testid"] || "button-toast-action"}
@@ -117,8 +121,8 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      "absolute right-2 top-2 rounded-full min-h-11 min-w-11 flex items-center justify-center opacity-0 transition-all duration-200 hover:opacity-100 hover:bg-white/10 focus:opacity-100 group-hover:opacity-100",
-      "text-white/70 hover:text-white",
+      "absolute right-1.5 top-1.5 flex h-9 w-9 items-center justify-center rounded-full transition-colors",
+      "text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-neutral-800 dark:hover:text-slate-200",
       className
     )}
     toast-close=""
@@ -126,7 +130,7 @@ const ToastClose = React.forwardRef<
     aria-label="Close notification"
     {...props}
   >
-    <X className="h-5 w-5" />
+    <X className="h-4 w-4" />
   </ToastPrimitives.Close>
 ))
 ToastClose.displayName = ToastPrimitives.Close.displayName
@@ -137,7 +141,7 @@ const ToastTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Title
     ref={ref}
-    className={cn("text-base font-semibold leading-none tracking-tight text-white", className)}
+    className={cn("text-sm font-semibold leading-tight", className)}
     {...props}
   />
 ))
@@ -149,7 +153,7 @@ const ToastDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ToastPrimitives.Description
     ref={ref}
-    className={cn("text-sm font-medium text-white/90 mt-1 max-h-[40vh] overflow-y-auto", className)}
+    className={cn("max-h-[40vh] overflow-y-auto text-xs leading-relaxed text-slate-600 dark:text-slate-300", className)}
     {...props}
   />
 ))

@@ -24,7 +24,7 @@ export function ReminderSettings() {
     const { error } = await db.rpc(name, args);
     setBusy(false);
     if (error) return toast({ title: 'Not done', description: error.message, variant: 'destructive' });
-    toast({ title: done });
+    toast({ title: done, variant: 'success' });
     await load();
   };
   // The database timer calls the same notification service the app uses, so it needs the app's public address and key

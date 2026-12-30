@@ -253,7 +253,7 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
     const { data: id, error } = await db.rpc('bd_save_expert', { p_expert: v, p_id: expert?.id ?? null, p_expected: expert?.updated_at ?? null, p_dob: dob || null });
     setSaving(false);
     if (error) return toast({ title: 'Not saved', description: error.message, variant: 'destructive' });
-    toast({ title: 'Expert saved' });
+    toast({ title: 'Expert saved', variant: 'success' });
     await saved(id);
   };
 

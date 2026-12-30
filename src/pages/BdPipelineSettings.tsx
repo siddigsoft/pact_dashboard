@@ -4,7 +4,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { ActionButton, Panel, ScreenSkeleton } from '@/components/bd/ui';
+import { ActionButton, LoadingBar, Panel, ScreenSkeleton } from '@/components/bd/ui';
 import { useToast } from '@/hooks/use-toast';
 import { useAuthorization } from '@/hooks/use-authorization';
 import {
@@ -53,6 +53,7 @@ export default function BdPipelineSettings() {
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [checksFor, setChecksFor] = useState('');
   const [tasksFor, setTasksFor] = useState('');
@@ -107,14 +108,23 @@ export default function BdPipelineSettings() {
 
   const save = async () => {
     setSaving(true);
-    const { data, error } = await db.rpc('bd_save_settings', { p_config: config, p_members: members, p_expected: updatedAt });
-    setSaving(false);
+    const started = performance.now();
+    const timer = setTimeout(() => setSlow(true), 4000);
+    let result;
+    try {
+      result = await db.rpc('bd_save_settings', { p_config: config, p_members: members, p_expected: updatedAt });
+    } finally {
+      clearTimeout(timer);
+      setSlow(false);
+      setSaving(false);
+    }
+    const { data, error } = result;
     if (error) {
       toast({ title: 'Settings not saved', description: error.message, variant: 'destructive' });
       return;
     }
     setUpdatedAt(data);
-    toast({ title: 'Settings saved' });
+    toast({ title: 'Settings saved', description: `Saved in ${((performance.now() - started) / 1000).toFixed(1)} seconds.`, variant: 'success' });
     void load();
   };
 
@@ -194,13 +204,17 @@ export default function BdPipelineSettings() {
         <div>
           <h2 className="text-sm font-bold text-[#0F2041] dark:text-foreground">BD Pipeline settings</h2>
           <p className="text-xs text-muted-foreground">
-            {updatedAt ? 'Changes apply to new decisions and tasks.' : 'Nothing saved yet. The approved defaults are filled in.'}
+            {saving ? (slow ? 'Still saving. The connection is slow, please keep this page open.' : 'Saving your settings…')
+              : dirty ? 'You have unsaved changes.'
+              : updatedAt ? `Saved ${new Date(updatedAt).toLocaleString()}. Changes apply to new decisions and tasks.` : 'Nothing saved yet. The approved defaults are filled in.'}
           </p>
         </div>
         <ActionButton size="sm" loading={saving} onClick={save} disabled={errors.length > 0 || (!dirty && !!updatedAt)}>
-          <Save className="h-4 w-4 mr-1" /> Save settings
+          {!saving && <Save className="h-4 w-4 mr-1" />}{saving ? 'Saving…' : 'Save settings'}
         </ActionButton>
       </div>
+
+      <LoadingBar active={saving} />
 
       {errors.map(e => <p key={e} className="text-sm text-destructive">{e}</p>)}
       {warnings.length > 0 && (

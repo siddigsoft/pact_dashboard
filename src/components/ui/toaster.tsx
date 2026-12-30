@@ -65,11 +65,11 @@ export function Toaster() {
             key={id} 
             {...props} 
             variant={variant} 
-            className={`group flex flex-col gap-4 transform transition-all max-w-md mx-auto drop-shadow-2xl border-2 ${isCompactValidation ? 'max-h-[40vh]' : ''}`}
+            className={`flex flex-col gap-3 ${isCompactValidation ? 'max-h-[40vh]' : ''}`}
           >
-            <div className="flex items-start gap-4 w-full">
+            <div className="flex w-full items-start gap-3">
               <ToastIcon variant={variant} />
-              <div className="flex-1 flex flex-col gap-2">
+              <div className={`flex min-w-0 flex-1 flex-col gap-1 ${description ? '' : 'self-center'}`}>
                 {title && <ToastTitle>{title}</ToastTitle>}
                 {description && (
                   <ToastDescription 
@@ -80,13 +80,13 @@ export function Toaster() {
                         {description?.toString().split('\n').map((line, i) => {
                           // Add visual indicators for different types of content (monochrome)
                           if (line.includes('Critical issues:')) {
-                            return <div key={i} className="font-semibold text-white flex items-center gap-1"><AlertTriangle size={14} />{line}</div>;
+                            return <div key={i} className="font-semibold flex items-center gap-1"><AlertTriangle size={14} />{line}</div>;
                           } else if (line.includes('Warnings:')) {
-                            return <div key={i} className="font-semibold text-white/80 flex items-center gap-1"><AlertTriangle size={14} />{line}</div>;
+                            return <div key={i} className="font-semibold flex items-center gap-1"><AlertTriangle size={14} />{line}</div>;
                           } else if (line.startsWith('•')) {
-                            return <div key={i} className="ml-1 text-white/70">{line}</div>;
+                            return <div key={i} className="ml-1 opacity-80">{line}</div>;
                           } else if (line.includes('Validation completed successfully')) {
-                            return <div key={i} className="flex items-center gap-1"><CheckCircle2 size={14} className="text-white" />{line}</div>;
+                            return <div key={i} className="flex items-center gap-1"><CheckCircle2 size={14} />{line}</div>;
                           } else {
                             return <div key={i}>{line}</div>;
                           }
@@ -139,7 +139,7 @@ export function Toaster() {
           </Toast>
         )
       })}
-      <ToastViewport position="top-center" />
+      <ToastViewport position="top-right" />
     </ToastProvider>
   )
 }
