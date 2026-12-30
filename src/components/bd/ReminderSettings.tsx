@@ -32,7 +32,7 @@ export function ReminderSettings() {
     { p_enabled: enabled, p_url: db.supabaseUrl ?? null, p_key: db.supabaseKey ?? null }, enabled ? 'Reminders are on' : 'Reminders are off');
 
   return (
-    <Panel title="Reminders and daily summaries" icon={BellRing} body="space-y-2">
+    <Panel collapsible title="Reminders and daily summaries" icon={BellRing} body="space-y-2">
         <p className="text-muted-foreground">Approvers are reminded half way through their response time, then the backup is told. Each person gets one task summary a day from 07:00 Sudan time, and the BD lead also sees overdue tasks and missed deadlines.</p>
         {ready === null ? <LineSkeleton /> : !ready || !status ? (
           <p className="text-destructive">Run supabase/migrations/20270102_bd_reminders.sql in Supabase to use reminders.</p>

@@ -26,7 +26,7 @@ const selectClass = 'h-9 w-full rounded-md border border-input bg-background px-
 
 function Section({ title, help, icon, children }: { title: string; help?: string; icon: LucideIcon; children: React.ReactNode }) {
   return (
-    <Panel title={title} icon={icon} body="space-y-3">
+    <Panel collapsible title={title} icon={icon} body="space-y-3">
       {help && <p className="text-xs text-muted-foreground">{help}</p>}
       {children}
     </Panel>
