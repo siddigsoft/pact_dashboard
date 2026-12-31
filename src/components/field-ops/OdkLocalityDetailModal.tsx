@@ -507,7 +507,7 @@ export function OdkLocalityDetailModal({
       {/* Instant Inline Attachment Lightbox */}
       {quickPreview && (
         <Dialog open onOpenChange={() => setQuickPreview(null)}>
-          <DialogContent className="max-w-3xl max-h-[88vh] flex flex-col">
+          <DialogContent className="z-[400] max-w-3xl max-h-[88vh] flex flex-col">
             <DialogHeader>
               <DialogTitle>{quickPreview.doc.formatted.fieldLabel}</DialogTitle>
               <DialogDescription>
@@ -794,7 +794,7 @@ export function OdkRecordInspectorModal({
 
       {quickPreview && (
         <Dialog open onOpenChange={() => setQuickPreview(null)}>
-          <DialogContent className="max-w-3xl max-h-[88vh] flex flex-col">
+          <DialogContent className="z-[400] max-w-3xl max-h-[88vh] flex flex-col">
             <DialogHeader>
               <DialogTitle>{quickPreview.doc.formatted.fieldLabel}</DialogTitle>
               <DialogDescription>
