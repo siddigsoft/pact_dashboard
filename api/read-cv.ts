@@ -3,7 +3,7 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 
 // The first is the most accurate; the others answer when its limit is used up or it is busy
-const MODELS = ['gemini-4-neon', 'gemini-4-hydrogen', 'gemini-3.8-flash'];
+const MODELS = ['gemini-4-neon', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-flash-lite-latest'];
 const MAX_BODY = 4_400_000;
 
 const prompt = (sectors: string[]) => `You are filling a consultant's record from their CV.
@@ -73,7 +73,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         if (left < 3_000) break;
         // A slow or unreachable model moves on to the next one
         const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(Math.min(30_000, left)),
+          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(Math.min(25_000, left)),
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt(sectors) }, document] }], generationConfig: { responseMimeType: 'application/json' } }),
         }).catch(() => null);
         busy ||= !response || response.status === 503;
