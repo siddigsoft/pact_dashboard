@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import { buildExpertTemplate, readExpertTemplate } from '../bd/expertTemplate';
 import { missingExpertFields } from '../bd/settings';
+import { availabilityLabel, webLink } from '../bd/experts';
 
 async function roundTrip(fill: (sheet: ExcelJS.Worksheet, at: (label: string) => number) => void) {
   const book = await buildExpertTemplate();
@@ -27,6 +28,10 @@ describe('expert Excel template', () => {
       one('Date of birth', new Date('1985-04-23T00:00:00Z'));
       one('Relationship', 'PACT staff');
       one('Years of experience', 12);
+      one('Availability', 'Available from a date');
+      one('Available from', '2027-03-01');
+      one('Daily rate', '1,200');
+      one('Rate currency', 'USD');
       one('Key qualifications', 'Evaluation');
       table('Languages', ['Arabic', 'Fluent', 'Fluent', 'Good']);
       table('Education', ['MSc', 'Sample University', 2010]);
@@ -36,7 +41,7 @@ describe('expert Excel template', () => {
     expect(result.warnings).toEqual([]);
     expect(result.dob).toBe('1985-04-23');
     expect(result.expert).toMatchObject({
-      full_name: 'Sample Expert', phone: '+249 0912', relationship: 'staff', years_experience: 12, qualifications: 'Evaluation',
+      full_name: 'Sample Expert', phone: '+249 0912', relationship: 'staff', years_experience: 12, qualifications: 'Evaluation', availability: 'from', available_from: '2027-03-01', daily_rate: 1200, rate_currency: 'USD',
       languages: [{ language: 'Arabic', speaking: 'Fluent', reading: 'Fluent', writing: 'Good' }],
       education: [{ degree: 'MSc', institution: 'Sample University', year: '2010' }],
       employment: [{ from: '2019-03', employer: 'Sample Org', position: 'Lead', country: 'Sudan', duties: 'Surveys' }],
@@ -65,5 +70,15 @@ describe('required expert fields', () => {
     sheet.eachRow((row, n) => { if (row.getCell(1).value === 'Executive summary *') summary = n; });
     sheet.getCell(summary, 2).value = 'Short profile';
     expect(readExpertTemplate(book).expert.summary).toBe('Short profile');
+  });
+});
+
+describe('availability and links', () => {
+  it('treats a date that has arrived as available now and never links to script', () => {
+    expect(availabilityLabel({ availability: 'from', available_from: '2027-01-01' }, '2027-02-01')).toBe('Available now');
+    expect(availabilityLabel({ availability: 'from', available_from: '2027-03-01' }, '2027-02-01')).toBe('From 2027-03-01');
+    expect(availabilityLabel({})).toBe('');
+    expect(webLink('javascript:alert(1)')).toBe('https://javascript:alert(1)');
+    expect(webLink('HTTPS://example.com')).toBe('HTTPS://example.com');
   });
 });

@@ -1,4 +1,4 @@
--- BD Pipeline: more CV details, sectors and a passport-size photo for experts.
+-- BD Pipeline: more CV details, sectors, availability, restricted rate and rating, and a passport-size photo for experts.
 -- Run after 20261231_bd_experts.sql. Safe to run more than once.
 
 alter table public.bd_experts
@@ -7,7 +7,17 @@ alter table public.bd_experts
   add column if not exists computer_skills text,
   add column if not exists publications text,
   add column if not exists referees text,
-  add column if not exists sectors jsonb not null default '[]'::jsonb;
+  add column if not exists sectors jsonb not null default '[]'::jsonb,
+  add column if not exists availability text check (availability in ('now','from','no')),
+  add column if not exists available_from date,
+  add column if not exists linkedin text;
+
+-- Money and judgements sit with date of birth: only people who can edit experts can read this table.
+alter table public.bd_expert_private
+  add column if not exists daily_rate numeric check (daily_rate >= 0),
+  add column if not exists rate_currency text,
+  add column if not exists rating int check (rating between 1 and 5),
+  add column if not exists notes text;
 
 alter table public.bd_expert_files drop constraint if exists bd_expert_files_kind_check;
 alter table public.bd_expert_files add constraint bd_expert_files_kind_check check (kind in ('cv','certificate','letter','photo'));
@@ -31,16 +41,22 @@ begin
     residence = r.residence, profession = r.profession, specialisations = r.specialisations,
     years_experience = r.years_experience, qualifications = r.qualifications, countries = r.countries, memberships = r.memberships,
     summary = r.summary, training = r.training, computer_skills = r.computer_skills, publications = r.publications, referees = r.referees,
+    availability = r.availability, available_from = r.available_from, linkedin = r.linkedin,
     sectors = coalesce(r.sectors, '[]'), languages = coalesce(r.languages, '[]'), education = coalesce(r.education, '[]'), employment = coalesce(r.employment, '[]'),
     assignments = coalesce(r.assignments, '[]'), relationship = coalesce(r.relationship, 'external'), partner_firm = r.partner_firm,
     consent_on = r.consent_on, consent_note = r.consent_note, updated_at = clock_timestamp()
   where id = p_id;
   insert into bd_expert_private (expert_id, date_of_birth) values (p_id, p_dob)
     on conflict (expert_id) do update set date_of_birth = excluded.date_of_birth;
+  -- A page loaded before these fields existed does not send them, and must not clear them
+  if p_expert ? 'daily_rate' or p_expert ? 'rating' or p_expert ? 'notes' then
+    update bd_expert_private set daily_rate = (p_expert->>'daily_rate')::numeric, rate_currency = p_expert->>'rate_currency',
+      rating = (p_expert->>'rating')::int, notes = p_expert->>'notes' where expert_id = p_id;
+  end if;
   return p_id;
 end;
 $$;
 
 notify pgrst, 'reload schema';
 
-select 'Expert CV details, sectors and photos are ready' as result;
+select 'Expert details, availability, rates and photos are ready' as result;

@@ -63,7 +63,7 @@ export const EXPERT_FIELDS: [string, string][] = [
   ['photo', 'Passport photo'], ['summary', 'Executive summary'], ['email', 'Email'], ['phone', 'Phone'], ['nationality', 'Nationality'],
   ['residence', 'Country of residence'], ['dob', 'Date of birth'], ['consent_on', 'Consent to store CV'], ['profession', 'Profession'], ['sectors', 'Professional sector'],
   ['years_experience', 'Years of experience'], ['specialisations', 'Specialisations'], ['qualifications', 'Key qualifications'],
-  ['countries', 'Countries worked in'], ['memberships', 'Professional memberships'], ['training', 'Training and certificates'],
+  ['countries', 'Countries worked in'], ['memberships', 'Professional memberships'], ['availability', 'Availability'], ['daily_rate', 'Daily rate'], ['linkedin', 'LinkedIn or portfolio link'], ['training', 'Training and certificates'],
   ['computer_skills', 'Computer and other skills'], ['publications', 'Publications'], ['referees', 'References'],
   ['languages', 'Languages'], ['education', 'Education'], ['employment', 'Employment record'], ['assignments', 'Relevant assignments'],
 ];

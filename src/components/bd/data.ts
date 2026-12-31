@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { dispatchNotification } from '@/lib/notify';
 import { mergeBdConfig, type BdConfig, type BdMember } from '@/lib/bd/settings';
 import type { Bid, TaskRow } from '@/lib/bd/bids';
-import type { Expert, ExpertFile } from '@/lib/bd/experts';
+import type { Expert, ExpertFile, ExpertPrivate } from '@/lib/bd/experts';
 
 // The generated database types do not include the BD tables yet
 export const db = supabase as any;
@@ -19,6 +19,8 @@ export interface BdData {
   /** The donor list shared with CRM; null until the CRM SQL file has been run. */
   donors: { id: string; name: string }[] | null;
   experts: Expert[] | null; expertFiles: ExpertFile[]; expertDob: Record<string, string>;
+  /** Rate, rating and notes; empty for people who cannot edit experts. */
+  expertPrivate?: Record<string, ExpertPrivate>;
 }
 
 export function useBdData() {
@@ -46,7 +48,7 @@ export function useBdData() {
     const [experts, files, dobs, donors] = await Promise.all([
       db.from('bd_experts').select('*').order('full_name'),
       db.from('bd_expert_files').select('*'),
-      db.from('bd_expert_private').select('expert_id, date_of_birth'),
+      db.from('bd_expert_private').select('*'),
       db.rpc('bd_donors'),
     ]);
     setProblem(null);
@@ -54,6 +56,7 @@ export function useBdData() {
       donors: donors.error ? null : donors.data ?? [],
       experts: experts.error ? null : experts.data ?? [], expertFiles: files.data ?? [],
       expertDob: Object.fromEntries((dobs.data ?? []).filter((d: any) => d.date_of_birth).map((d: any) => [d.expert_id, d.date_of_birth])),
+      expertPrivate: Object.fromEntries((dobs.data ?? []).map(({ expert_id, date_of_birth: _dob, ...rest }: any) => [expert_id, rest])),
       bids: bids.data ?? [], decisions: decisions.data ?? [], pending: pending.data ?? [], tasks: tasks.data ?? [],
       config: mergeBdConfig(settings.data?.config), saved: !!settings.data, members: members.data ?? [],
       people: Object.fromEntries((profiles.data ?? []).map((p: any) => [p.id, p.full_name || p.email])),

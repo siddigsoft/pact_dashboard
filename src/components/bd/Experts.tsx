@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, ArrowLeft, Briefcase, Download, FileCheck2, FileSpreadsheet, FileText, FileWarning, FolderOpen, GraduationCap, History, IdCard, Plus, Save, Trash2, Upload, UserPlus, Users, Wrench, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Briefcase, CalendarClock, Lock, Download, FileCheck2, FileSpreadsheet, FileText, FileWarning, FolderOpen, GraduationCap, History, IdCard, Plus, Save, Trash2, Upload, UserPlus, Users, Wrench, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -9,8 +9,8 @@ import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import { useToast } from '@/hooks/use-toast';
 import { exportToExcel } from '@/utils/report-export';
 import {
-  EXPERT_LISTS, RELATIONSHIPS, cvStatus, duplicatesOf, filterExperts, latestCv, latestPhoto, overlapping, tenderHistory,
-  type Expert, type ExpertFile, type ExpertFilter,
+  AVAILABILITY, EXPERT_LISTS, RATINGS, RELATIONSHIPS, availabilityLabel, webLink, cvStatus, duplicatesOf, filterExperts, latestCv, latestPhoto, overlapping, tenderHistory,
+  type Expert, type ExpertFile, type ExpertFilter, type ExpertPrivate,
 } from '@/lib/bd/experts';
 import { downloadCv, type CvPhoto, type CvStyle } from '@/lib/bd/cv';
 import { missingExpertFields } from '@/lib/bd/settings';
@@ -27,7 +27,7 @@ const KINDS = { cv: 'CV', certificate: 'Certificate', letter: 'Agreement or comm
 export function Experts({ data, canEdit, selected, select: choose, openBid, reload }: {
   data: BdData; canEdit: boolean; selected: string | null; select: (id: string | null) => void; openBid: (id: string) => void; reload: () => Promise<void>;
 }) {
-  const [filter, setFilter] = useState<ExpertFilter>({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '', sector: '' });
+  const [filter, setFilter] = useState<ExpertFilter>({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '', sector: '', available: '' });
   if (!data.experts) return <p className="text-sm text-destructive">The experts database is not ready. Run supabase/migrations/20261231_bd_experts.sql in Supabase, then press Refresh.</p>;
   const expert = data.experts.find(e => e.id === selected);
   if (selected === 'new' && canEdit) return <ExpertForm key="new" data={data} expert={null} onBack={() => choose(null)} saved={async id => { await reload(); choose(id); }} />;
@@ -38,7 +38,8 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
     const history = tenderHistory(e.id, data.bids);
     return {
       Name: e.full_name, Profession: e.profession ?? '', 'Professional sector': (e.sectors ?? []).join(', '), Specialisations: e.specialisations ?? '', 'Years of experience': e.years_experience ?? '',
-      Relationship: RELATIONSHIPS[e.relationship], 'Partner firm': e.partner_firm ?? '', Nationality: e.nationality ?? '', 'Countries worked in': e.countries ?? '',
+      Relationship: RELATIONSHIPS[e.relationship], 'Partner firm': e.partner_firm ?? '', Availability: availabilityLabel(e), 'LinkedIn or portfolio': e.linkedin ?? '',
+      ...(canEdit ? { 'Daily rate': data.expertPrivate?.[e.id]?.daily_rate ?? '', Currency: data.expertPrivate?.[e.id]?.rate_currency ?? '', Rating: data.expertPrivate?.[e.id]?.rating ?? '' } : {}), Nationality: e.nationality ?? '', 'Countries worked in': e.countries ?? '',
       Languages: e.languages.map(l => l.language).join(', '), Email: e.email ?? '', Phone: e.phone ?? '',
       Tenders: history.map(h => `BD ${h.bid.bd_no} ${h.bid.title} (${h.position || h.role || 'expert'}: ${h.state})`).join('; '),
     };
@@ -55,7 +56,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
         <Kpi label="CV missing or old" value={data.experts.filter(e => cvStatus(e, data.expertFiles) !== 'current').length} note="Ask for an updated CV" icon={FileWarning} tone="amber" />
         <Kpi label="On overlapping bids" value={data.experts.filter(e => overlapping(tenderHistory(e.id, data.bids))).length} note="On more than one running bid" icon={AlertTriangle} tone="red" />
       </KpiRow>
-      <FilterBar onClear={Object.values(filter).some(Boolean) && (() => setFilter({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '', sector: '' }))}
+      <FilterBar onClear={Object.values(filter).some(Boolean) && (() => setFilter({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '', sector: '', available: '' }))}
         actions={<>
           <ReportExportGate resource="crm">
             <Button type="button" size="sm" variant="outline" className="h-8 text-xs" disabled={!rows.length} onClick={() => exportToExcel(exportRows(), 'Key experts', 'BD_experts.xlsx')} data-testid="button-export-experts">
@@ -69,6 +70,10 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
           <option value="">Any professional sector</option>
           {[...new Set([...data.config.lists.expert_sectors, ...data.experts.flatMap(e => e.sectors ?? [])])].filter(Boolean).map(s => <option key={s}>{s}</option>)}
         </select>
+        <select aria-label="Availability" className={select} value={filter.available} onChange={e => setFilter({ ...filter, available: e.target.value })}>
+          <option value="">Any availability</option>
+          <option value="now">Available now</option>
+        </select>
         <select aria-label="Relationship" className={select} value={filter.relationship} onChange={e => setFilter({ ...filter, relationship: e.target.value })}>
           <option value="">Any relationship</option>
           {Object.entries(RELATIONSHIPS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -76,7 +81,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
       </FilterBar>
       <TableCard>
         <table className="w-full text-sm">
-          <thead className={tableHead}><tr>{['Expert', 'Profession', 'Professional sector', 'Years', 'Relationship', 'Tenders', 'Latest result', 'CV'].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead>
+          <thead className={tableHead}><tr>{['Expert', 'Profession', 'Professional sector', 'Years', 'Availability', ...(canEdit ? ['Rating'] : []), 'Relationship', 'Tenders', 'Latest result', 'CV'].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead>
           <tbody>
             {rows.map(e => {
               const history = tenderHistory(e.id, data.bids);
@@ -87,6 +92,8 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
                   <td className="p-2">{e.profession}</td>
                   <td className="p-2">{e.sectors?.join(', ')}</td>
                   <td className="p-2">{e.years_experience}</td>
+                  <td className="p-2">{availabilityLabel(e) || '—'}</td>
+                  {canEdit && <td className="p-2">{data.expertPrivate?.[e.id]?.rating ? `${data.expertPrivate[e.id].rating}/5` : '—'}</td>}
                   <td className="p-2">{RELATIONSHIPS[e.relationship]}</td>
                   <td className="p-2">{history.length}{overlapping(history) && <Badge variant="outline" className="ml-2 border-amber-400 text-amber-700">On overlapping bids</Badge>}</td>
                   <td className="p-2">{history.length ? history[0].state : '—'}</td>
@@ -94,7 +101,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
                 </tr>
               );
             })}
-            {!rows.length && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">{data.experts.length ? 'No expert matches these filters.' : 'No experts yet. Add one here, or name key experts on a bid and they are saved when it is sent for Go/No-Go.'}</td></tr>}
+            {!rows.length && <tr><td colSpan={canEdit ? 10 : 9} className="p-6 text-center text-muted-foreground">{data.experts.length ? 'No expert matches these filters.' : 'No experts yet. Add one here, or name key experts on a bid and they are saved when it is sent for Go/No-Go.'}</td></tr>}
           </tbody>
         </table>
       </TableCard>
@@ -118,6 +125,7 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
   const photo = latestPhoto(expert.id, data.expertFiles);
   const files = data.expertFiles.filter(f => f.expert_id === expert.id && f.kind !== 'photo').sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at));
   const dob = data.expertDob[expert.id];
+  const restricted = data.expertPrivate?.[expert.id];
   if (editing) return <ExpertForm data={data} expert={expert} onBack={() => setEditing(false)} saved={async () => { await reload(); setEditing(false); }} />;
 
   const fail = (title: string, message: string) => toast({ title, description: message, variant: 'destructive' });
@@ -169,7 +177,7 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
     ['Professional memberships', expert.memberships], ['Training and certificates', expert.training], ['Computer and other skills', expert.computer_skills],
     ['Publications', expert.publications], ['References', expert.referees],
     ['Email', expert.email], ['Phone', expert.phone], ['Nationality', expert.nationality], ['Country of residence', expert.residence],
-    ['Relationship', RELATIONSHIPS[expert.relationship]], ['Partner firm', expert.partner_firm], ['Date of birth (restricted)', canEdit ? dob : null],
+    ['Relationship', RELATIONSHIPS[expert.relationship]], ['Partner firm', expert.partner_firm], ['Date of birth (restricted)', canEdit ? dob : null], ['Availability', availabilityLabel(expert)],
     ['Consent to store CV', expert.consent_on ? `${expert.consent_on}${expert.consent_note ? ` · ${expert.consent_note}` : ''}` : null],
   ];
 
@@ -193,6 +201,16 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
           {info.filter(([, v]) => v !== null && v !== undefined && v !== '').map(([l, v]) => <div key={l}><dt className="text-xs text-muted-foreground">{l}</dt><dd>{String(v)}</dd></div>)}
         </dl>
       </Block>
+
+      {expert.linkedin && <p><a className="underline" href={webLink(expert.linkedin)} target="_blank" rel="noopener noreferrer">LinkedIn or portfolio</a></p>}
+
+      {canEdit && (restricted?.daily_rate != null || restricted?.rating || restricted?.notes) && (
+        <Block title="Rate and performance (restricted)" icon={Lock}>
+          {restricted.daily_rate != null && <p>Daily rate: {Number(restricted.daily_rate).toLocaleString()} {restricted.rate_currency}</p>}
+          {!!restricted.rating && <p>Internal rating: {RATINGS[restricted.rating - 1]}</p>}
+          {restricted.notes && <p className="whitespace-pre-wrap">{restricted.notes}</p>}
+        </Block>
+      )}
 
       <Block title={`Tender history (${history.length})`} icon={History}>
         {!history.length && <p className="text-muted-foreground">Not on any bid yet.</p>}
@@ -258,10 +276,10 @@ async function loadPhoto(path: string): Promise<CvPhoto | null> {
 
 function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Expert | null; onBack: () => void; saved: (id: string) => Promise<void> }) {
   const { toast } = useToast();
-  const [v, setV] = useState<Partial<Expert>>(expert ?? BLANK);
+  const [v, setV] = useState<Partial<Expert> & ExpertPrivate>(expert ? { ...expert, ...data.expertPrivate?.[expert.id] } : BLANK);
   const [dob, setDob] = useState(expert ? data.expertDob[expert.id] ?? '' : '');
   const [saving, setSaving] = useState(false);
-  const set = (patch: Partial<Expert>) => setV(x => ({ ...x, ...patch }));
+  const set = (patch: Partial<Expert> & ExpertPrivate) => setV(x => ({ ...x, ...patch }));
   const similar = duplicatesOf(v, data.experts ?? []);
   const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
   const current = expert ? latestPhoto(expert.id, data.expertFiles) : null;
@@ -367,13 +385,13 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
     const missing = missingExpertFields({ ...v, dob, photo: !!(photo || current) }, required);
     if (missing.length) return toast({ title: 'Required fields are empty', description: missing.join(', '), variant: 'destructive' });
     // Without the new SQL file these would be dropped without any message
-    if (photo || v.sectors?.length || v.summary || v.training || v.computer_skills || v.publications || v.referees) {
-      const check = await db.from('bd_experts').select('summary, sectors').limit(1);
+    if (photo || v.availability || v.linkedin || v.daily_rate != null || v.rating || v.notes || v.sectors?.length || v.summary || v.training || v.computer_skills || v.publications || v.referees) {
+      const check = await db.from('bd_experts').select('summary, sectors, availability').limit(1);
       if (check.error) return toast({ title: 'Not saved', description: 'Run supabase/migrations/20270107_bd_expert_details.sql in Supabase first, then save again.', variant: 'destructive' });
     }
     if (similar.length && !confirm(`This looks like ${similar.map(s => s.full_name).join(', ')}, already in the database. Save anyway?`)) return;
     setSaving(true);
-    const { data: id, error } = await db.rpc('bd_save_expert', { p_expert: v, p_id: expert?.id ?? null, p_expected: expert?.updated_at ?? null, p_dob: dob || null });
+    const { data: id, error } = await db.rpc('bd_save_expert', { p_expert: { ...v, daily_rate: v.daily_rate ?? null, rate_currency: v.rate_currency ?? null, rating: v.rating ?? null, notes: v.notes ?? null }, p_id: expert?.id ?? null, p_expected: expert?.updated_at ?? null, p_dob: dob || null });
     if (error) { setSaving(false); return toast({ title: 'Not saved', description: error.message, variant: 'destructive' }); }
     const photoError = photo ? await savePhoto(id, photo.file) : null;
     const cvError = cvFile ? await attachCv(id, cvFile) : null;
@@ -441,8 +459,37 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
               {Object.entries(RELATIONSHIPS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
             </select>
           </label>
-          {field('partner_firm', 'Partner firm')}{field('consent_on', 'Consent to store CV, given on', 'date')}{field('consent_note', 'How consent was given')}
+          {field('partner_firm', 'Partner firm')}{field('linkedin', 'LinkedIn or portfolio link')}{field('consent_on', 'Consent to store CV, given on', 'date')}{field('consent_note', 'How consent was given')}
         </div>
+      </Block>
+      <Block title="Availability" icon={CalendarClock}>
+        <div className="grid gap-3 md:grid-cols-3">
+          <label className="block space-y-1 text-xs font-medium">{mark('availability', 'Availability')}
+            <select className={`${select} w-full`} value={v.availability ?? ''} onChange={e => set({ availability: (e.target.value || null) as Expert['availability'] })}>
+              <option value="">Not known</option>
+              {Object.entries(AVAILABILITY).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+          </label>
+          {v.availability === 'from' && field('available_from', 'Available from', 'date')}
+        </div>
+      </Block>
+      <Block title="Rate and performance (restricted)" icon={Lock}>
+        <p className="text-xs text-muted-foreground">Only administrators, the BD lead and BD members can see these. They are never put in a CV.</p>
+        <div className="grid gap-3 md:grid-cols-3">
+          <label className="block space-y-1 text-xs font-medium">{mark('daily_rate', 'Daily rate')}
+            <Input type="number" min={0} value={v.daily_rate ?? ''} onChange={e => set({ daily_rate: e.target.value === '' ? null : Number(e.target.value) })} />
+          </label>
+          <label className="block space-y-1 text-xs font-medium">Currency
+            <Input maxLength={3} placeholder={data.config.approvals.currency} value={v.rate_currency ?? ''} onChange={e => set({ rate_currency: e.target.value.toUpperCase() || null })} />
+          </label>
+          <label className="block space-y-1 text-xs font-medium">Internal rating
+            <select className={`${select} w-full`} value={v.rating ?? ''} onChange={e => set({ rating: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">Not rated</option>
+              {RATINGS.map((l, i) => <option key={l} value={i + 1}>{l}</option>)}
+            </select>
+          </label>
+        </div>
+        <label className="block space-y-1 text-xs font-medium">Notes on past performance<Textarea rows={3} value={v.notes ?? ''} onChange={e => set({ notes: e.target.value || null })} /></label>
       </Block>
       <Block title="Executive summary" icon={FileText}>
         {long('summary', 'A short profile: experience, strengths and fit', 5)}

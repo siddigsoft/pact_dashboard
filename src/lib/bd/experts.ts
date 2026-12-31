@@ -7,8 +7,21 @@ export interface Expert {
   relationship: 'staff' | 'consortium' | 'external'; partner_firm?: string | null; consent_on?: string | null; consent_note?: string | null;
   summary?: string | null; training?: string | null; computer_skills?: string | null; publications?: string | null; referees?: string | null;
   sectors?: string[];
+  availability?: 'now' | 'from' | 'no' | null; available_from?: string | null; linkedin?: string | null;
   updated_at?: string;
 }
+/** Only people who can edit experts can read these. */
+export interface ExpertPrivate { daily_rate?: number | null; rate_currency?: string | null; rating?: number | null; notes?: string | null }
+export const AVAILABILITY = { now: 'Available now', from: 'Available from a date', no: 'Not available' } as const;
+export const RATINGS = ['1 · Poor', '2 · Below expectations', '3 · Good', '4 · Very good', '5 · Excellent'];
+
+/** A date that has arrived counts as available now; empty when nobody has said. */
+export function availabilityLabel(e: Partial<Expert>, today = new Date().toISOString().slice(0, 10)): string {
+  if (e.availability === 'from') return !e.available_from ? 'Available later' : e.available_from <= today ? AVAILABILITY.now : `From ${e.available_from}`;
+  return e.availability ? AVAILABILITY[e.availability] : '';
+}
+/** Always a web address, so a typed value can never run as script. */
+export const webLink = (value: string) => (/^https?:\/\//i.test(value) ? value : `https://${value}`);
 export interface ExpertFile { id: string; expert_id: string; kind: 'cv' | 'certificate' | 'letter' | 'photo'; path: string; name: string; uploaded_at: string }
 export const RELATIONSHIPS = { staff: 'PACT staff', consortium: 'Consortium', external: 'External' } as const;
 export const SYSTEM_CV = 'CV created in PACT';
@@ -68,7 +81,7 @@ export function cvStatus(expert: Expert, files: ExpertFile[], now = Date.now()):
   return now - latest > 365 * 86400000 ? 'old' : 'current';
 }
 
-export interface ExpertFilter { text: string; country: string; language: string; minYears: string; tender: string; relationship: string; sector?: string }
+export interface ExpertFilter { text: string; country: string; language: string; minYears: string; tender: string; relationship: string; sector?: string; available?: string }
 export function filterExperts(experts: Expert[], bids: Bid[], f: ExpertFilter): Expert[] {
   const has = (value: string, term: string) => value.toLowerCase().includes(term.trim().toLowerCase());
   return experts.filter(e => {
@@ -79,6 +92,7 @@ export function filterExperts(experts: Expert[], bids: Bid[], f: ExpertFilter): 
       && (!f.minYears || (e.years_experience ?? -1) >= Number(f.minYears))
       && (!f.relationship || e.relationship === f.relationship)
       && (!f.sector || !!e.sectors?.includes(f.sector))
+      && (!f.available || availabilityLabel(e) === AVAILABILITY.now)
       && (!f.tender.trim() || has(tenders, f.tender));
   });
 }

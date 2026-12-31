@@ -1,11 +1,11 @@
 // The Excel template for a new expert: one sheet, one person, the same sections as the form.
 import type { Row as ExcelRow, Workbook } from 'exceljs';
-import { EXPERT_LISTS, RELATIONSHIPS, type Expert } from './experts';
+import { AVAILABILITY, EXPERT_LISTS, RELATIONSHIPS, type Expert } from './experts';
 import type { Row } from './bids';
 import { INPUT, NAVY, box, dateValue, name, solid, text } from './template';
 
-type Kind = 'date' | 'long' | 'number' | 'relationship' | 'sectors';
-interface Field { id: keyof Expert | 'dob'; label: string; kind?: Kind; help?: string }
+type Kind = 'date' | 'long' | 'number' | 'relationship' | 'sectors' | 'availability' | 'rate';
+interface Field { id: keyof Expert | 'dob' | 'daily_rate' | 'rate_currency'; label: string; kind?: Kind; help?: string }
 
 const SHEET = 'New expert';
 const IDENTITY: Field[] = [
@@ -19,6 +19,13 @@ const IDENTITY: Field[] = [
   { id: 'partner_firm', label: 'Partner firm' },
   { id: 'consent_on', label: 'Consent to store CV, given on', kind: 'date', help: 'Date, for example 2027-02-15' },
   { id: 'consent_note', label: 'How consent was given' },
+  { id: 'linkedin', label: 'LinkedIn or portfolio link' },
+];
+const AVAILABLE: Field[] = [
+  { id: 'availability', label: 'Availability', kind: 'availability', help: 'Pick from the list' },
+  { id: 'available_from', label: 'Available from', kind: 'date', help: 'Only if available from a date' },
+  { id: 'daily_rate', label: 'Daily rate', kind: 'rate', help: 'Numbers only. Restricted' },
+  { id: 'rate_currency', label: 'Rate currency', help: 'Three letters, for example USD' },
 ];
 const SKILLS: Field[] = [
   { id: 'summary', label: 'Executive summary', kind: 'long' },
@@ -34,7 +41,7 @@ const SKILLS: Field[] = [
   { id: 'publications', label: 'Publications', kind: 'long' },
   { id: 'referees', label: 'References', kind: 'long' },
 ];
-const FIELD_SECTIONS = [{ title: 'Identity and relationship', fields: IDENTITY }, { title: 'Skills', fields: SKILLS }];
+const FIELD_SECTIONS = [{ title: 'Identity and relationship', fields: IDENTITY }, { title: 'Skills', fields: SKILLS }, { title: 'Availability and rate', fields: AVAILABLE }];
 const ROWS = { languages: 5, education: 5, employment: 10, assignments: 10 };
 const WIDE = 6;
 
@@ -90,6 +97,7 @@ export async function buildExpertTemplate(required: string[] = [], sectors: stri
         lists.getColumn(1).values = sectors;
         cell.dataValidation = { type: 'list', allowBlank: true, formulae: [`Lists!$A$1:$A$${sectors.length}`], showErrorMessage: false };
       }
+      if (f.kind === 'availability') cell.dataValidation = { type: 'list', allowBlank: true, formulae: [`"${Object.values(AVAILABILITY).join(',')}"`], showErrorMessage: true };
       if (f.kind === 'relationship') {
         cell.value = RELATIONSHIPS.external;
         cell.dataValidation = { type: 'list', allowBlank: true, formulae: [`"${Object.values(RELATIONSHIPS).join(',')}"`], showErrorMessage: true };
@@ -154,6 +162,13 @@ export function readExpertTemplate(book: Workbook, sectors: string[] = []): { ex
         const n = Number(value);
         if (Number.isInteger(n) && n >= 0 && n <= 80) expert[f.id] = n;
         else warnings.push(`${f.label}: "${value}" is not a whole number from 0 to 80.`);
+      } else if (f.kind === 'rate') {
+        const n = Number(value.replace(/[,\s]/g, ''));
+        if (Number.isFinite(n) && n >= 0) expert[f.id] = n;
+        else warnings.push(`Daily rate: "${value}" is not a number.`);
+      } else if (f.kind === 'availability') {
+        const match = Object.entries(AVAILABILITY).find(([k, l]) => [k, l.toLowerCase()].includes(value.toLowerCase()));
+        if (match) expert[f.id] = match[0]; else warnings.push(`Availability: "${value}" is not in the list.`);
       } else if (f.kind === 'sectors') {
         const match = sectors.find(s => s.toLowerCase() === value.toLowerCase());
         expert[f.id] = [match ?? value];

@@ -39,7 +39,7 @@ export function toExpert(raw: unknown, sectors: string[]): { expert: Partial<Exp
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const expert: Record<string, unknown> = {};
   for (const key of ['full_name', 'email', 'phone', 'nationality', 'residence', 'profession', 'summary', 'specialisations', 'qualifications',
-    'countries', 'memberships', 'training', 'computer_skills', 'publications', 'referees']) {
+    'countries', 'memberships', 'linkedin', 'training', 'computer_skills', 'publications', 'referees']) {
     const value = clean(r[key]);
     if (value) expert[key] = value;
   }

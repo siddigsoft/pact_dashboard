@@ -2,7 +2,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { Row } from '@/lib/bd/bids';
-import { SYSTEM_CV, duplicatesOf, latestCv, latestPhoto, tenderHistory } from '@/lib/bd/experts';
+import { SYSTEM_CV, availabilityLabel, duplicatesOf, latestCv, latestPhoto, tenderHistory } from '@/lib/bd/experts';
 import type { BdData } from './data';
 import { ExpertPhoto } from './ExpertPhoto';
 
@@ -58,6 +58,9 @@ export function KeyExperts({ data, rows, bidId, onChange, savedWhen = 'when the 
               )}
               <Button type="button" size="icon" variant="ghost" aria-label="Remove row" onClick={() => onChange(rows.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button>
             </div>
+            {r.expert_id && availabilityLabel(experts.find(e => e.id === r.expert_id) ?? {}) && (
+              <p className="text-xs text-muted-foreground">{availabilityLabel(experts.find(e => e.id === r.expert_id)!)}</p>
+            )}
             {similar.length > 0 && <p className="text-xs text-amber-700">{similar.map(s => s.full_name).join(', ')} is already in the database. Choose them from the list above.</p>}
             {others.some(o => o.live) && (
               <p className="text-xs text-amber-700">Also proposed on {others.filter(o => o.live).map(o => `BD ${o.bid.bd_no}`).join(', ')}, which is still running.</p>
