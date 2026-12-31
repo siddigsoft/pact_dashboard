@@ -11,13 +11,13 @@ import {
   FileText,
   FolderOpen,
   Loader2,
-  RotateCw,
   Search,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { OdkImageEditor } from './OdkImageEditor';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -60,7 +60,6 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
   const [cacheVersion, setCacheVersion] = useState(0);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [zoom, setZoom] = useState(1);
-  const [rotation, setRotation] = useState(0);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
   const [brokenIds, setBrokenIds] = useState<Set<string>>(new Set());
@@ -185,11 +184,9 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
       if (e.key === 'ArrowRight') {
         setPreviewIndex(prev => (prev !== null && prev < filtered.length - 1 ? prev + 1 : prev));
         setZoom(1);
-        setRotation(0);
       } else if (e.key === 'ArrowLeft') {
         setPreviewIndex(prev => (prev !== null && prev > 0 ? prev - 1 : prev));
         setZoom(1);
-        setRotation(0);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -214,7 +211,6 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
 
   const openPreview = (index: number) => {
     setZoom(1);
-    setRotation(0);
     setPreviewIndex(index);
     const doc = filtered[index];
     if (doc && !getCachedOdkAttachment(doc.id)) {
@@ -534,7 +530,7 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
                 </DialogDescription>
               </DialogHeader>
 
-              {/* Toolbar: Zoom, Rotate, Prev/Next */}
+              {/* Toolbar: Zoom, Prev/Next */}
               <div className="flex items-center gap-1.5 mr-6">
                 {activePreviewDoc.kind === 'image' && (
                   <>
@@ -550,9 +546,9 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
                     </Button>
                     <button
                       type="button"
-                      onClick={() => { setZoom(1); setRotation(0); }}
+                      onClick={() => { setZoom(1); }}
                       className="text-[11px] font-semibold text-slate-600 px-1.5 hover:text-slate-900"
-                      title="Reset zoom & rotation"
+                      title="Reset zoom"
                     >
                       {Math.round(zoom * 100)}%
                     </button>
@@ -566,16 +562,6 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
                     >
                       <ZoomIn className="w-3.5 h-3.5" />
                     </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-7 w-7 p-0"
-                      title="Rotate 90°"
-                      onClick={() => setRotation(r => (r + 90) % 360)}
-                    >
-                      <RotateCw className="w-3.5 h-3.5" />
-                    </Button>
                   </>
                 )}
                 {filtered.length > 1 && (
@@ -588,7 +574,6 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
                       disabled={previewIndex === 0}
                       onClick={() => {
                         setZoom(1);
-                        setRotation(0);
                         setPreviewIndex(i => (i !== null && i > 0 ? i - 1 : i));
                       }}
                     >
@@ -605,7 +590,6 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
                       disabled={previewIndex === filtered.length - 1}
                       onClick={() => {
                         setZoom(1);
-                        setRotation(0);
                         setPreviewIndex(i => (i !== null && i < filtered.length - 1 ? i + 1 : i));
                       }}
                     >
@@ -617,21 +601,19 @@ export function OdkDocumentsPanel({ configSlug, submissions }: OdkDocumentsPanel
             </div>
 
             {/* Viewer Canvas */}
-            <div className="flex-1 min-h-[440px] max-h-[68vh] overflow-auto bg-slate-900/95 flex items-center justify-center p-4">
+            <div className="flex-1 min-h-[440px] max-h-[68vh] overflow-auto bg-slate-900/95 flex items-start justify-center p-4">
               {!activePreviewAsset ? (
                 <div className="flex flex-col items-center gap-2 text-slate-300">
                   <Loader2 className="w-7 h-7 animate-spin text-teal-400" />
                   <span className="text-xs font-medium">Loading document from ODK Central…</span>
                 </div>
               ) : activePreviewAsset.contentType.startsWith('image/') ? (
-                <img
+                <OdkImageEditor
+                  key={activePreviewAsset.objectUrl}
                   src={activePreviewAsset.objectUrl}
                   alt={activePreviewDoc.formatted.fieldLabel}
-                  style={{
-                    transform: `scale(${zoom}) rotate(${rotation}deg)`,
-                    transition: 'transform 150ms ease',
-                  }}
-                  className="max-h-[62vh] max-w-full rounded shadow-xl object-contain"
+                  fileName={buildDownloadFilename(activePreviewDoc, activePreviewDoc.formatted.fieldLabel)}
+                  zoom={zoom}
                 />
               ) : activePreviewAsset.contentType.includes('pdf') ? (
                 <iframe

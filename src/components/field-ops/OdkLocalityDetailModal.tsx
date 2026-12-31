@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { OdkImageEditor } from './OdkImageEditor';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -514,17 +515,18 @@ export function OdkLocalityDetailModal({
                 {quickPreview.doc.record.full_name ?? 'ODK Submission'} · {quickPreview.doc.formatted.sectionLabel}
               </DialogDescription>
             </DialogHeader>
-            <div className="flex-1 min-h-[360px] max-h-[64vh] rounded-lg bg-slate-900 flex items-center justify-center p-3 overflow-auto">
+            <div className="flex-1 min-h-[360px] max-h-[64vh] rounded-lg bg-slate-900 flex items-start justify-center p-3 overflow-auto">
               {!quickPreview.asset ? (
                 <div className="flex flex-col items-center gap-2 text-slate-300 text-xs">
                   <Loader2 className="w-6 h-6 animate-spin text-teal-400" />
                   Loading image…
                 </div>
               ) : quickPreview.asset.contentType.startsWith('image/') ? (
-                <img
+                <OdkImageEditor
+                  key={quickPreview.asset.objectUrl}
                   src={quickPreview.asset.objectUrl}
                   alt={quickPreview.doc.formatted.fieldLabel}
-                  className="max-h-[60vh] max-w-full rounded object-contain"
+                  fileName={`${quickPreview.doc.formatted.fieldLabel} - ${quickPreview.doc.record.full_name ?? 'ODK'}`}
                 />
               ) : (
                 <iframe
@@ -801,17 +803,18 @@ export function OdkRecordInspectorModal({
                 {quickPreview.doc.record.full_name ?? 'ODK Submission'} · {quickPreview.doc.formatted.sectionLabel}
               </DialogDescription>
             </DialogHeader>
-            <div className="flex-1 min-h-[360px] max-h-[64vh] rounded-lg bg-slate-900 flex items-center justify-center p-3 overflow-auto">
+            <div className="flex-1 min-h-[360px] max-h-[64vh] rounded-lg bg-slate-900 flex items-start justify-center p-3 overflow-auto">
               {!quickPreview.asset ? (
                 <div className="flex flex-col items-center gap-2 text-slate-300 text-xs">
                   <Loader2 className="w-6 h-6 animate-spin text-teal-400" />
                   Loading image…
                 </div>
               ) : quickPreview.asset.contentType.startsWith('image/') ? (
-                <img
+                <OdkImageEditor
+                  key={quickPreview.asset.objectUrl}
                   src={quickPreview.asset.objectUrl}
                   alt={quickPreview.doc.formatted.fieldLabel}
-                  className="max-h-[60vh] max-w-full rounded object-contain"
+                  fileName={`${quickPreview.doc.formatted.fieldLabel} - ${quickPreview.doc.record.full_name ?? 'ODK'}`}
                 />
               ) : (
                 <iframe
