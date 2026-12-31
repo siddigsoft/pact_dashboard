@@ -369,7 +369,7 @@ export default function BdPipelineSettings({ onSaved }: { onSaved?: () => void }
         <div className="grid gap-3 sm:grid-cols-3">
           {([['categories', 'Categories'], ['priorities', 'Priorities'], ['referrals', 'Referral sources'], ['countries', 'Countries'], ['sectors', 'Sectors'],
             ['client_types', 'Client types'], ['assignment_types', 'Assignment types'], ['durations', 'Durations'], ['languages', 'Proposal languages'],
-            ['channels', 'Submission channels'], ['positions', 'Expert positions and roles']] as const).map(([key, label]) => (
+            ['channels', 'Submission channels'], ['positions', 'Expert positions and roles'], ['expert_sectors', 'Professional sectors (experts)']] as const).map(([key, label]) => (
             <label key={key} className="block text-xs font-medium space-y-1">
               {label}
               <Textarea rows={8} value={lists[key].join('\n')}

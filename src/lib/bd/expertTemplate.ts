@@ -23,7 +23,7 @@ const IDENTITY: Field[] = [
 const SKILLS: Field[] = [
   { id: 'summary', label: 'Executive summary', kind: 'long' },
   { id: 'profession', label: 'Profession' },
-  { id: 'sectors', label: 'Sectors', kind: 'sectors', help: 'Pick one, or type several separated by ;' },
+  { id: 'sectors', label: 'Professional sector', kind: 'sectors', help: 'Pick the field this profession belongs to' },
   { id: 'years_experience', label: 'Years of experience', kind: 'number', help: 'Whole number' },
   { id: 'specialisations', label: 'Specialisations', kind: 'long' },
   { id: 'qualifications', label: 'Key qualifications', kind: 'long' },
@@ -88,7 +88,6 @@ export async function buildExpertTemplate(required: string[] = [], sectors: stri
       if (f.kind === 'sectors' && sectors.length) {
         const lists = book.getWorksheet('Lists') ?? book.addWorksheet('Lists', { state: 'hidden' });
         lists.getColumn(1).values = sectors;
-        // Not strict: several sectors can be typed into the one cell
         cell.dataValidation = { type: 'list', allowBlank: true, formulae: [`Lists!$A$1:$A$${sectors.length}`], showErrorMessage: false };
       }
       if (f.kind === 'relationship') {
@@ -156,11 +155,9 @@ export function readExpertTemplate(book: Workbook, sectors: string[] = []): { ex
         if (Number.isInteger(n) && n >= 0 && n <= 80) expert[f.id] = n;
         else warnings.push(`${f.label}: "${value}" is not a whole number from 0 to 80.`);
       } else if (f.kind === 'sectors') {
-        const parts = value.split(';').map(p => p.trim()).filter(Boolean);
-        const match = (p: string) => sectors.find(s => s.toLowerCase() === p.toLowerCase());
-        expert[f.id] = parts.map(p => match(p) ?? p);
-        const unknown = parts.filter(p => !match(p));
-        if (unknown.length) warnings.push(`Sectors not in the list, kept as typed: ${unknown.join(', ')}.`);
+        const match = sectors.find(s => s.toLowerCase() === value.toLowerCase());
+        expert[f.id] = [match ?? value];
+        if (!match) warnings.push(`Professional sector "${value}" is not in the list, kept as typed.`);
       } else if (f.kind === 'relationship') {
         const match = Object.entries(RELATIONSHIPS).find(([k, l]) => [k, l.toLowerCase()].includes(value.toLowerCase()));
         if (match) expert[f.id] = match[0]; else warnings.push(`Relationship: "${value}" is not in the list.`);

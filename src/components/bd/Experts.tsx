@@ -37,7 +37,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
   const exportRows = () => rows.map(e => {
     const history = tenderHistory(e.id, data.bids);
     return {
-      Name: e.full_name, Profession: e.profession ?? '', Sectors: (e.sectors ?? []).join(', '), Specialisations: e.specialisations ?? '', 'Years of experience': e.years_experience ?? '',
+      Name: e.full_name, Profession: e.profession ?? '', 'Professional sector': (e.sectors ?? []).join(', '), Specialisations: e.specialisations ?? '', 'Years of experience': e.years_experience ?? '',
       Relationship: RELATIONSHIPS[e.relationship], 'Partner firm': e.partner_firm ?? '', Nationality: e.nationality ?? '', 'Countries worked in': e.countries ?? '',
       Languages: e.languages.map(l => l.language).join(', '), Email: e.email ?? '', Phone: e.phone ?? '',
       Tenders: history.map(h => `BD ${h.bid.bd_no} ${h.bid.title} (${h.position || h.role || 'expert'}: ${h.state})`).join('; '),
@@ -65,9 +65,9 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
           {canEdit && <Button type="button" size="sm" className="h-8 text-xs" onClick={() => choose('new')}><UserPlus className="mr-1 h-3.5 w-3.5" />New expert</Button>}
         </>}>
         {input('text', 'Name or skill')}{input('country', 'Country')}{input('language', 'Language')}{input('minYears', 'Minimum years', 'number')}{input('tender', 'Past tender or client')}
-        <select aria-label="Sector" className={select} value={filter.sector} onChange={e => setFilter({ ...filter, sector: e.target.value })}>
-          <option value="">Any sector</option>
-          {[...new Set([...data.config.lists.sectors, ...data.experts.flatMap(e => e.sectors ?? [])])].filter(Boolean).map(s => <option key={s}>{s}</option>)}
+        <select aria-label="Professional sector" className={select} value={filter.sector} onChange={e => setFilter({ ...filter, sector: e.target.value })}>
+          <option value="">Any professional sector</option>
+          {[...new Set([...data.config.lists.expert_sectors, ...data.experts.flatMap(e => e.sectors ?? [])])].filter(Boolean).map(s => <option key={s}>{s}</option>)}
         </select>
         <select aria-label="Relationship" className={select} value={filter.relationship} onChange={e => setFilter({ ...filter, relationship: e.target.value })}>
           <option value="">Any relationship</option>
@@ -76,7 +76,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
       </FilterBar>
       <TableCard>
         <table className="w-full text-sm">
-          <thead className={tableHead}><tr>{['Expert', 'Profession', 'Sectors', 'Years', 'Relationship', 'Tenders', 'Latest result', 'CV'].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead>
+          <thead className={tableHead}><tr>{['Expert', 'Profession', 'Professional sector', 'Years', 'Relationship', 'Tenders', 'Latest result', 'CV'].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead>
           <tbody>
             {rows.map(e => {
               const history = tenderHistory(e.id, data.bids);
@@ -164,7 +164,7 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
     .catch((e: Error) => fail('Could not create the CV', e.message));
 
   const info: [string, unknown][] = [
-    ['Profession', expert.profession], ['Sectors', expert.sectors?.join(', ')], ['Specialisations', expert.specialisations], ['Years of experience', expert.years_experience],
+    ['Profession', expert.profession], ['Professional sector', expert.sectors?.join(', ')], ['Specialisations', expert.specialisations], ['Years of experience', expert.years_experience],
     ['Qualifications', expert.qualifications], ['Languages', expert.languages.map(l => l.language).join(', ')], ['Countries worked in', expert.countries],
     ['Professional memberships', expert.memberships], ['Training and certificates', expert.training], ['Computer and other skills', expert.computer_skills],
     ['Publications', expert.publications], ['References', expert.referees],
@@ -294,7 +294,7 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
   const readCv = async (file: File) => {
     setReadingCv(true);
     try {
-      const sectors = data.config.lists.sectors;
+      const sectors = data.config.lists.expert_sectors;
       const payload = await cvPayload(file);
       const { data: auth } = await db.auth.getSession();
       const response = await fetch('/api/read-cv', {
@@ -329,7 +329,7 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
     try {
       // Dated, so a new download is not mistaken for an older copy
       const file = `PACT_expert_template_${todayIso()}_${new Date().toTimeString().slice(0, 5).replace(':', '')}.xlsx`;
-      await downloadBook(await buildExpertTemplate(required, data.config.lists.sectors), file);
+      await downloadBook(await buildExpertTemplate(required, data.config.lists.expert_sectors), file);
       toast({ title: 'Template downloaded', description: `Look in your Downloads folder for ${file}.`, variant: 'success' });
     } catch (e) {
       toast({ title: 'Could not create the template', description: (e as Error).message, variant: 'destructive' });
@@ -341,7 +341,7 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
       const { default: ExcelJS } = await import('exceljs');
       const book = new ExcelJS.Workbook();
       await book.xlsx.load(await file.arrayBuffer()).catch(() => { throw new Error('Choose an Excel file (.xlsx).'); });
-      const result = readExpertTemplate(book, data.config.lists.sectors);
+      const result = readExpertTemplate(book, data.config.lists.expert_sectors);
       if (v.full_name?.trim() && !confirm('Replace what is in the form with the contents of this file? Fields left empty in the file are kept.')) return;
       set(result.expert);
       if (result.dob) setDob(result.dob);
@@ -447,17 +447,12 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
       <Block title="Skills" icon={Wrench}>
         <div className="grid gap-3 md:grid-cols-2">
           {field('profession', 'Profession')}{field('years_experience', 'Years of experience', 'number')}
-          <fieldset className="space-y-1 md:col-span-2">
-            <legend className="text-xs font-medium">{mark('sectors', 'Sectors')}</legend>
-            <div className="grid gap-1 sm:grid-cols-2 md:grid-cols-3">
-              {[...new Set([...data.config.lists.sectors, ...(v.sectors ?? [])])].filter(Boolean).map(s => (
-                <label key={s} className="flex items-center gap-2 text-xs">
-                  <input type="checkbox" checked={!!v.sectors?.includes(s)} onChange={e => set({ sectors: e.target.checked ? [...(v.sectors ?? []), s] : (v.sectors ?? []).filter(x => x !== s) })} />
-                  {s}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <label className="block space-y-1 text-xs font-medium">{mark('sectors', 'Professional sector')}
+            <select className={`${select} w-full`} value={v.sectors?.[0] ?? ''} onChange={e => set({ sectors: e.target.value ? [e.target.value] : [] })}>
+              <option value="">Choose the field of this profession…</option>
+              {[...new Set([...data.config.lists.expert_sectors, ...(v.sectors ?? [])])].filter(Boolean).map(s => <option key={s}>{s}</option>)}
+            </select>
+          </label>
           {long('specialisations', 'Specialisations')}{long('qualifications', 'Key qualifications')}{long('countries', 'Countries worked in')}{long('memberships', 'Professional memberships')}
           {long('training', 'Training and certificates')}{long('computer_skills', 'Computer and other skills')}{long('publications', 'Publications')}{long('referees', 'References (name, position, contact)')}
         </div>

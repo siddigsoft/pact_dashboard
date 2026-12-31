@@ -34,6 +34,8 @@ export interface BdConfig {
     categories: string[]; priorities: string[]; referrals: string[];
     countries: string[]; sectors: string[]; client_types: string[]; assignment_types: string[]; durations: string[];
     languages: string[]; channels: string[]; positions: string[];
+    /** The field a person's profession belongs to; not the sectors of opportunities. */
+    expert_sectors: string[];
   };
   /** A category's own score checks and task list; anything not set uses the default. */
   templates?: Record<string, BdTemplate>;
@@ -59,7 +61,7 @@ export const OPTIONAL_FIELDS: [string, string][] = [
 
 export const EXPERT_FIELDS: [string, string][] = [
   ['photo', 'Passport photo'], ['summary', 'Executive summary'], ['email', 'Email'], ['phone', 'Phone'], ['nationality', 'Nationality'],
-  ['residence', 'Country of residence'], ['dob', 'Date of birth'], ['consent_on', 'Consent to store CV'], ['profession', 'Profession'], ['sectors', 'Sectors'],
+  ['residence', 'Country of residence'], ['dob', 'Date of birth'], ['consent_on', 'Consent to store CV'], ['profession', 'Profession'], ['sectors', 'Professional sector'],
   ['years_experience', 'Years of experience'], ['specialisations', 'Specialisations'], ['qualifications', 'Key qualifications'],
   ['countries', 'Countries worked in'], ['memberships', 'Professional memberships'], ['training', 'Training and certificates'],
   ['computer_skills', 'Computer and other skills'], ['publications', 'Publications'], ['referees', 'References'],
@@ -125,6 +127,9 @@ export const DEFAULT_BD_CONFIG: BdConfig = {
     durations: ['Less than 1 month', '1 to 3 months', '3 to 6 months', '6 to 12 months', '1 to 2 years', 'More than 2 years'],
     languages: ['English', 'Arabic', 'French', 'English and Arabic'],
     channels: ['Online portal', 'Email', 'Hand delivery', 'Courier'],
+    expert_sectors: ['Monitoring and evaluation', 'Statistics and data', 'Social sciences', 'Economics and development', 'Health and medicine', 'Education',
+      'Engineering', 'Information technology', 'Finance and accounting', 'Management and administration', 'Agriculture and veterinary',
+      'Environment and climate', 'Water, sanitation and hygiene', 'Law and governance', 'Communication and media', 'Other'],
     positions: ['Team Leader', 'Deputy Team Leader', 'Project Manager', 'Evaluation specialist', 'M&E specialist', 'Data manager',
       'Field coordinator', 'Gender and protection specialist', 'Economist', 'Sector expert', 'Quality assurance adviser'],
   },

@@ -47,7 +47,7 @@ export function toExpert(raw: unknown, sectors: string[]): { expert: Partial<Exp
   if (Number.isInteger(years) && years >= 0 && years <= 80) expert.years_experience = years;
   const found = (Array.isArray(r.sectors) ? r.sectors : []).map(clean);
   const matched = sectors.filter(s => found.some(f => f.toLowerCase() === s.toLowerCase()));
-  if (matched.length) expert.sectors = matched;
+  if (matched.length) expert.sectors = matched.slice(0, 1);
   for (const list of EXPERT_LISTS) {
     const rows = (Array.isArray(r[list.key]) ? r[list.key] as Record<string, unknown>[] : []).map(item => {
       const row: Row = {};

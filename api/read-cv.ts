@@ -13,7 +13,7 @@ Return one JSON object with these keys:
 full_name, email, phone, nationality, residence, dob (yyyy-mm-dd), profession, years_experience (whole number),
 summary (3 to 5 sentences in English, written only from facts in the CV),
 specialisations, qualifications, countries, memberships, training, computer_skills, publications, referees (all plain text, one item per line),
-sectors (array, chosen only from this list: ${JSON.stringify(sectors)}),
+sectors (array holding the ONE field this person's profession belongs to, judged from their education and work, chosen only from this list: ${JSON.stringify(sectors)}),
 languages (array of {language, speaking, reading, writing}),
 education (array of {degree, institution, year}),
 employment (array of {from (yyyy-mm), to (yyyy-mm, empty if current), employer, position, country, duties}),
