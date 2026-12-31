@@ -58,7 +58,7 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
 
   let body: React.ReactNode;
   if (tab === 'settings') body = <><BdPipelineSettings onSaved={() => void reload()} />{access.admin && <ReminderSettings />}</>;
-  else if (problem) body = <div className="space-y-2"><p className="text-sm text-destructive">{problem}</p><Button type="button" variant="outline" onClick={() => void reload()}>Reload</Button></div>;
+  else if (problem && !data) body = <div className="space-y-2"><p className="text-sm text-destructive">{problem}</p><Button type="button" variant="outline" onClick={() => void reload()}>Reload</Button></div>;
   else if (!data) body = <ScreenSkeleton shape={bidId ? 'form' : tab === 'register' || tab === 'experts' ? 'table' : tab === 'selected' ? 'cards' : 'dashboard'} />;
   else if (tab === 'experts' && tabs.some(t => t.key === 'experts') && !bidId) body = (
     <Experts data={data} canEdit={access.edit || access.admin} selected={params.get('expert')} reload={reload}
@@ -110,6 +110,7 @@ function Pipeline({ access, userId }: { access: BdAccess; userId?: string }) {
       </div>
       {access.admin && !access.edit && tab === 'register' && <p className="text-xs text-muted-foreground">To add opportunities, add yourself as BD lead or BD member in Settings.</p>}
       <LoadingBar active={loading && !!data} />
+      {problem && data && tab !== 'settings' && <p role="alert" className="text-sm text-destructive">Not updated: {problem} Press Refresh.</p>}
       {body}
     </div>
   );

@@ -11,6 +11,7 @@ import {
   BD_ROLES, EXPERT_FIELDS, OPTIONAL_FIELDS, bdConfigErrors, bdPeopleWarnings, criteriaFor, mergeBdConfig, scheduleFor,
   type BdConfig, type BdMember, type BdRole, type BdTemplate,
 } from '@/lib/bd/settings';
+import { plainError, readAgain } from '@/lib/bd/retry';
 
 interface Person { id: string; name: string; disabled: boolean }
 const DISABLED = ['rejected', 'inactive', 'suspended', 'deactivated', 'disabled'];
@@ -60,24 +61,25 @@ export default function BdPipelineSettings({ onSaved }: { onSaved?: () => void }
 
   const load = async () => {
     setProblem(null);
-    const [settings, roles, profiles, history] = await Promise.all([
-      db.from('bd_settings').select('config, updated_at').eq('id', 1).maybeSingle(),
-      db.from('bd_role_members').select('role, user_id'),
-      db.from('profiles').select('id, full_name, email, status').order('full_name'),
-      db.from('bd_settings_log').select('id, changed_at, changed_by').order('id', { ascending: false }).limit(10),
-    ]);
-    const error = settings.error ?? roles.error ?? profiles.error ?? history.error;
+    // The change history is only for reading, so the settings do not wait for it
+    void readAgain<any>(() => db.from('bd_settings_log').select('id, changed_at, changed_by').order('id', { ascending: false }).limit(10))
+      .then(history => { if (!history.error) setLog(history.data ?? []); });
+    const [settings, roles, profiles] = await Promise.all([
+      () => db.from('bd_settings').select('config, updated_at').eq('id', 1).maybeSingle(),
+      () => db.from('bd_role_members').select('role, user_id'),
+      () => db.from('profiles').select('id, full_name, email, status').order('full_name'),
+    ].map(query => readAgain<any>(query)));
+    const error = settings.error ?? roles.error ?? profiles.error;
     if (error) {
       setProblem(/bd_/.test(error.message) && /not find|does not exist|schema cache/i.test(error.message)
         ? 'The database is not ready. Run supabase/migrations/20261230_bd_settings.sql in Supabase, then reload.'
-        : error.message);
+        : plainError(error.message));
       return;
     }
     setConfig(mergeBdConfig(settings.data?.config));
     setUpdatedAt(settings.data?.updated_at ?? null);
     setMembers(roles.data ?? []);
     setPeople((profiles.data ?? []).map((p: any) => ({ id: p.id, name: p.full_name || p.email || p.id, disabled: DISABLED.includes(p.status) })));
-    setLog(history.data ?? []);
     setDirty(false);
   };
 
