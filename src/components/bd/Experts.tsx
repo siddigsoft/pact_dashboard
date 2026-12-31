@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { ActionButton, FilterBar, Kpi, KpiRow, Panel, Spinner, TableCard, selectClass as select, tableHead } from './ui';
 import { ReportExportGate } from '@/components/auth/ReportExportGate';
 import { useToast } from '@/hooks/use-toast';
-import { exportToExcel } from '@/utils/report-export';
+import { exportExperts } from '@/lib/bd/expertExport';
 import {
   AVAILABILITY, EXPERT_LISTS, RATINGS, RELATIONSHIPS, availabilityLabel, webLink, cvStatus, duplicatesOf, filterExperts, latestCv, latestPhoto, overlapping, tenderHistory,
   type Expert, type ExpertFile, type ExpertFilter, type ExpertPrivate,
@@ -28,6 +28,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
   data: BdData; canEdit: boolean; selected: string | null; select: (id: string | null) => void; openBid: (id: string) => void; reload: () => Promise<void>;
 }) {
   const [filter, setFilter] = useState<ExpertFilter>({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '', sector: '', available: '' });
+  const { toast } = useToast();
   if (!data.experts) return <p className="text-sm text-destructive">The experts database is not ready. Run supabase/migrations/20261231_bd_experts.sql in Supabase, then press Refresh.</p>;
   const expert = data.experts.find(e => e.id === selected);
   if (selected === 'new' && canEdit) return <ExpertForm key="new" data={data} expert={null} onBack={() => choose(null)} saved={async id => { await reload(); choose(id); }} />;
@@ -59,7 +60,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
       <FilterBar onClear={Object.values(filter).some(Boolean) && (() => setFilter({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '', sector: '', available: '' }))}
         actions={<>
           <ReportExportGate resource="crm">
-            <Button type="button" size="sm" variant="outline" className="h-8 text-xs" disabled={!rows.length} onClick={() => exportToExcel(exportRows(), 'Key experts', 'BD_experts.xlsx')} data-testid="button-export-experts">
+            <Button type="button" size="sm" variant="outline" className="h-8 text-xs" disabled={!rows.length} onClick={() => void exportExperts(exportRows(), canEdit).catch((e: Error) => toast({ title: 'Could not create the Excel file', description: e.message, variant: 'destructive' }))} data-testid="button-export-experts">
               <FileSpreadsheet className="mr-1 h-3.5 w-3.5" />Excel
             </Button>
           </ReportExportGate>
