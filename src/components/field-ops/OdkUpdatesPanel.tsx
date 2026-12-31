@@ -195,7 +195,7 @@ export function OdkUpdatesPanel({
             <table className="w-full text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500">
                 <tr>
-                  <th className="text-left px-4 py-2.5 font-semibold">Staff Member</th>
+                  <th className="text-left px-4 py-2.5 font-semibold whitespace-nowrap">Staff Member</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Field Changed</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Type</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Old Data</th>
@@ -210,7 +210,7 @@ export function OdkUpdatesPanel({
                   const matchingPair = comparisonPairs.find(p => p.personKey === ch.personKey);
                   return (
                     <tr key={ch.id} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-2.5 font-bold text-slate-900">{ch.personName}</td>
+                      <td className="px-4 py-2.5 font-bold text-slate-900 whitespace-nowrap" dir="auto">{ch.personName}</td>
                       <td className="px-3 py-2.5">
                         <p className="font-semibold text-slate-800">{ch.fieldLabel}</p>
                         <p className="text-[10px] text-slate-400">{ch.sectionLabel}</p>
