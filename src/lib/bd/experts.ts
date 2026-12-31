@@ -6,6 +6,7 @@ export interface Expert {
   countries?: string | null; memberships?: string | null; languages: Row[]; education: Row[]; employment: Row[]; assignments: Row[];
   relationship: 'staff' | 'consortium' | 'external'; partner_firm?: string | null; consent_on?: string | null; consent_note?: string | null;
   summary?: string | null; training?: string | null; computer_skills?: string | null; publications?: string | null; referees?: string | null;
+  sectors?: string[];
   updated_at?: string;
 }
 export interface ExpertFile { id: string; expert_id: string; kind: 'cv' | 'certificate' | 'letter' | 'photo'; path: string; name: string; uploaded_at: string }
@@ -67,7 +68,7 @@ export function cvStatus(expert: Expert, files: ExpertFile[], now = Date.now()):
   return now - latest > 365 * 86400000 ? 'old' : 'current';
 }
 
-export interface ExpertFilter { text: string; country: string; language: string; minYears: string; tender: string; relationship: string }
+export interface ExpertFilter { text: string; country: string; language: string; minYears: string; tender: string; relationship: string; sector?: string }
 export function filterExperts(experts: Expert[], bids: Bid[], f: ExpertFilter): Expert[] {
   const has = (value: string, term: string) => value.toLowerCase().includes(term.trim().toLowerCase());
   return experts.filter(e => {
@@ -77,6 +78,7 @@ export function filterExperts(experts: Expert[], bids: Bid[], f: ExpertFilter): 
       && has(e.languages.map(l => l.language).join(' '), f.language)
       && (!f.minYears || (e.years_experience ?? -1) >= Number(f.minYears))
       && (!f.relationship || e.relationship === f.relationship)
+      && (!f.sector || !!e.sectors?.includes(f.sector))
       && (!f.tender.trim() || has(tenders, f.tender));
   });
 }

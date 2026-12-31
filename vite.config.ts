@@ -411,6 +411,12 @@ function geminiOcrPlugin() {
         res.end(JSON.stringify({ ok: allPresent, secrets, ts: Date.now() }));
       });
 
+      // Same code as the deployed function
+      server.middlewares.use('/api/read-cv', async (req: IncomingMessage, res: ServerResponse) => {
+        const module = await server.ssrLoadModule('/api/read-cv.ts');
+        await module.default(req, res);
+      });
+
       server.middlewares.use('/api/extract-transaction', async (req: IncomingMessage, res: ServerResponse, next: () => void) => {
         if (req.method !== 'POST') return next();
 

@@ -1,4 +1,4 @@
--- BD Pipeline: more CV details and a passport-size photo for experts.
+-- BD Pipeline: more CV details, sectors and a passport-size photo for experts.
 -- Run after 20261231_bd_experts.sql. Safe to run more than once.
 
 alter table public.bd_experts
@@ -6,7 +6,8 @@ alter table public.bd_experts
   add column if not exists training text,
   add column if not exists computer_skills text,
   add column if not exists publications text,
-  add column if not exists referees text;
+  add column if not exists referees text,
+  add column if not exists sectors jsonb not null default '[]'::jsonb;
 
 alter table public.bd_expert_files drop constraint if exists bd_expert_files_kind_check;
 alter table public.bd_expert_files add constraint bd_expert_files_kind_check check (kind in ('cv','certificate','letter','photo'));
@@ -30,7 +31,7 @@ begin
     residence = r.residence, profession = r.profession, specialisations = r.specialisations,
     years_experience = r.years_experience, qualifications = r.qualifications, countries = r.countries, memberships = r.memberships,
     summary = r.summary, training = r.training, computer_skills = r.computer_skills, publications = r.publications, referees = r.referees,
-    languages = coalesce(r.languages, '[]'), education = coalesce(r.education, '[]'), employment = coalesce(r.employment, '[]'),
+    sectors = coalesce(r.sectors, '[]'), languages = coalesce(r.languages, '[]'), education = coalesce(r.education, '[]'), employment = coalesce(r.employment, '[]'),
     assignments = coalesce(r.assignments, '[]'), relationship = coalesce(r.relationship, 'external'), partner_firm = r.partner_firm,
     consent_on = r.consent_on, consent_note = r.consent_note, updated_at = clock_timestamp()
   where id = p_id;
@@ -42,4 +43,4 @@ $$;
 
 notify pgrst, 'reload schema';
 
-select 'Expert CV details and photos are ready' as result;
+select 'Expert CV details, sectors and photos are ready' as result;

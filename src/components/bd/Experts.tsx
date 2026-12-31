@@ -15,6 +15,7 @@ import {
 import { downloadCv, type CvPhoto, type CvStyle } from '@/lib/bd/cv';
 import { missingExpertFields } from '@/lib/bd/settings';
 import { ExpertPhoto } from './ExpertPhoto';
+import { cvPayload, toExpert } from '@/lib/bd/cvRead';
 import { buildExpertTemplate, readExpertTemplate } from '@/lib/bd/expertTemplate';
 import { downloadBook } from '@/lib/bd/template';
 import { statusLabel, todayIso, type Row } from '@/lib/bd/bids';
@@ -26,7 +27,7 @@ const KINDS = { cv: 'CV', certificate: 'Certificate', letter: 'Agreement or comm
 export function Experts({ data, canEdit, selected, select: choose, openBid, reload }: {
   data: BdData; canEdit: boolean; selected: string | null; select: (id: string | null) => void; openBid: (id: string) => void; reload: () => Promise<void>;
 }) {
-  const [filter, setFilter] = useState<ExpertFilter>({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '' });
+  const [filter, setFilter] = useState<ExpertFilter>({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '', sector: '' });
   if (!data.experts) return <p className="text-sm text-destructive">The experts database is not ready. Run supabase/migrations/20261231_bd_experts.sql in Supabase, then press Refresh.</p>;
   const expert = data.experts.find(e => e.id === selected);
   if (selected === 'new' && canEdit) return <ExpertForm key="new" data={data} expert={null} onBack={() => choose(null)} saved={async id => { await reload(); choose(id); }} />;
@@ -36,7 +37,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
   const exportRows = () => rows.map(e => {
     const history = tenderHistory(e.id, data.bids);
     return {
-      Name: e.full_name, Profession: e.profession ?? '', Specialisations: e.specialisations ?? '', 'Years of experience': e.years_experience ?? '',
+      Name: e.full_name, Profession: e.profession ?? '', Sectors: (e.sectors ?? []).join(', '), Specialisations: e.specialisations ?? '', 'Years of experience': e.years_experience ?? '',
       Relationship: RELATIONSHIPS[e.relationship], 'Partner firm': e.partner_firm ?? '', Nationality: e.nationality ?? '', 'Countries worked in': e.countries ?? '',
       Languages: e.languages.map(l => l.language).join(', '), Email: e.email ?? '', Phone: e.phone ?? '',
       Tenders: history.map(h => `BD ${h.bid.bd_no} ${h.bid.title} (${h.position || h.role || 'expert'}: ${h.state})`).join('; '),
@@ -54,7 +55,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
         <Kpi label="CV missing or old" value={data.experts.filter(e => cvStatus(e, data.expertFiles) !== 'current').length} note="Ask for an updated CV" icon={FileWarning} tone="amber" />
         <Kpi label="On overlapping bids" value={data.experts.filter(e => overlapping(tenderHistory(e.id, data.bids))).length} note="On more than one running bid" icon={AlertTriangle} tone="red" />
       </KpiRow>
-      <FilterBar onClear={Object.values(filter).some(Boolean) && (() => setFilter({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '' }))}
+      <FilterBar onClear={Object.values(filter).some(Boolean) && (() => setFilter({ text: '', country: '', language: '', minYears: '', tender: '', relationship: '', sector: '' }))}
         actions={<>
           <ReportExportGate resource="crm">
             <Button type="button" size="sm" variant="outline" className="h-8 text-xs" disabled={!rows.length} onClick={() => exportToExcel(exportRows(), 'Key experts', 'BD_experts.xlsx')} data-testid="button-export-experts">
@@ -64,6 +65,10 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
           {canEdit && <Button type="button" size="sm" className="h-8 text-xs" onClick={() => choose('new')}><UserPlus className="mr-1 h-3.5 w-3.5" />New expert</Button>}
         </>}>
         {input('text', 'Name or skill')}{input('country', 'Country')}{input('language', 'Language')}{input('minYears', 'Minimum years', 'number')}{input('tender', 'Past tender or client')}
+        <select aria-label="Sector" className={select} value={filter.sector} onChange={e => setFilter({ ...filter, sector: e.target.value })}>
+          <option value="">Any sector</option>
+          {[...new Set([...data.config.lists.sectors, ...data.experts.flatMap(e => e.sectors ?? [])])].filter(Boolean).map(s => <option key={s}>{s}</option>)}
+        </select>
         <select aria-label="Relationship" className={select} value={filter.relationship} onChange={e => setFilter({ ...filter, relationship: e.target.value })}>
           <option value="">Any relationship</option>
           {Object.entries(RELATIONSHIPS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -71,7 +76,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
       </FilterBar>
       <TableCard>
         <table className="w-full text-sm">
-          <thead className={tableHead}><tr>{['Expert', 'Profession', 'Years', 'Relationship', 'Tenders', 'Latest result', 'CV'].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead>
+          <thead className={tableHead}><tr>{['Expert', 'Profession', 'Sectors', 'Years', 'Relationship', 'Tenders', 'Latest result', 'CV'].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead>
           <tbody>
             {rows.map(e => {
               const history = tenderHistory(e.id, data.bids);
@@ -80,6 +85,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
                 <tr key={e.id} className="cursor-pointer border-t hover:bg-muted/50" onClick={() => choose(e.id)}>
                   <td className="p-2"><button type="button" className="flex items-center gap-2 text-left font-medium"><ExpertPhoto name={e.full_name} path={latestPhoto(e.id, data.expertFiles)?.path} />{e.full_name}</button></td>
                   <td className="p-2">{e.profession}</td>
+                  <td className="p-2">{e.sectors?.join(', ')}</td>
                   <td className="p-2">{e.years_experience}</td>
                   <td className="p-2">{RELATIONSHIPS[e.relationship]}</td>
                   <td className="p-2">{history.length}{overlapping(history) && <Badge variant="outline" className="ml-2 border-amber-400 text-amber-700">On overlapping bids</Badge>}</td>
@@ -88,7 +94,7 @@ export function Experts({ data, canEdit, selected, select: choose, openBid, relo
                 </tr>
               );
             })}
-            {!rows.length && <tr><td colSpan={7} className="p-6 text-center text-muted-foreground">{data.experts.length ? 'No expert matches these filters.' : 'No experts yet. Add one here, or name key experts on a bid and they are saved when it is sent for Go/No-Go.'}</td></tr>}
+            {!rows.length && <tr><td colSpan={8} className="p-6 text-center text-muted-foreground">{data.experts.length ? 'No expert matches these filters.' : 'No experts yet. Add one here, or name key experts on a bid and they are saved when it is sent for Go/No-Go.'}</td></tr>}
           </tbody>
         </table>
       </TableCard>
@@ -158,7 +164,7 @@ function ExpertDetail({ data, expert, canEdit, back, openBid, reload }: {
     .catch((e: Error) => fail('Could not create the CV', e.message));
 
   const info: [string, unknown][] = [
-    ['Profession', expert.profession], ['Specialisations', expert.specialisations], ['Years of experience', expert.years_experience],
+    ['Profession', expert.profession], ['Sectors', expert.sectors?.join(', ')], ['Specialisations', expert.specialisations], ['Years of experience', expert.years_experience],
     ['Qualifications', expert.qualifications], ['Languages', expert.languages.map(l => l.language).join(', ')], ['Countries worked in', expert.countries],
     ['Professional memberships', expert.memberships], ['Training and certificates', expert.training], ['Computer and other skills', expert.computer_skills],
     ['Publications', expert.publications], ['References', expert.referees],
@@ -283,11 +289,47 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
   };
   const [imported, setImported] = useState<{ file: string; warnings: string[] } | null>(null);
   const [reading, setReading] = useState(false);
+  const [cvFile, setCvFile] = useState<File | null>(null);
+  const [readingCv, setReadingCv] = useState(false);
+  const readCv = async (file: File) => {
+    setReadingCv(true);
+    try {
+      const sectors = data.config.lists.sectors;
+      const payload = await cvPayload(file);
+      const { data: auth } = await db.auth.getSession();
+      const response = await fetch('/api/read-cv', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${auth.session?.access_token ?? ''}` },
+        body: JSON.stringify({ ...payload, sectors }),
+      });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok || !answer.expert) throw new Error(answer.error ?? 'The CV could not be read. Try again.');
+      const result = toExpert(answer.expert, sectors);
+      if (!Object.keys(result.expert).length) throw new Error('Nothing could be read from this CV.');
+      if (v.full_name?.trim() && !confirm('Replace what is in the form with the contents of this CV? Fields the CV does not give are kept.')) return;
+      set(result.expert);
+      if (result.dob) setDob(result.dob);
+      setCvFile(file);
+      setImported({ file: file.name, warnings: ['Read by AI. Check every section against the CV, as it can miss or misread details.'] });
+    } catch (e) {
+      toast({ title: 'Could not read the CV', description: (e as Error).message, variant: 'destructive' });
+    } finally {
+      setReadingCv(false);
+    }
+  };
+  const attachCv = async (id: string, file: File) => {
+    const path = `${id}/${Date.now()}__cv${/\.[a-z0-9]+$/i.exec(file.name)?.[0] ?? ''}`;
+    const stored = await db.storage.from('bd-experts').upload(path, file);
+    if (stored.error) return stored.error.message as string;
+    const { error } = await db.from('bd_expert_files').insert({ expert_id: id, kind: 'cv', path, name: file.name });
+    if (error) { await db.storage.from('bd-experts').remove([path]); return error.message as string; }
+    return null;
+  };
   const getTemplate = async () => {
     try {
       // Dated, so a new download is not mistaken for an older copy
       const file = `PACT_expert_template_${todayIso()}_${new Date().toTimeString().slice(0, 5).replace(':', '')}.xlsx`;
-      await downloadBook(await buildExpertTemplate(required), file);
+      await downloadBook(await buildExpertTemplate(required, data.config.lists.sectors), file);
       toast({ title: 'Template downloaded', description: `Look in your Downloads folder for ${file}.`, variant: 'success' });
     } catch (e) {
       toast({ title: 'Could not create the template', description: (e as Error).message, variant: 'destructive' });
@@ -299,7 +341,7 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
       const { default: ExcelJS } = await import('exceljs');
       const book = new ExcelJS.Workbook();
       await book.xlsx.load(await file.arrayBuffer()).catch(() => { throw new Error('Choose an Excel file (.xlsx).'); });
-      const result = readExpertTemplate(book);
+      const result = readExpertTemplate(book, data.config.lists.sectors);
       if (v.full_name?.trim() && !confirm('Replace what is in the form with the contents of this file? Fields left empty in the file are kept.')) return;
       set(result.expert);
       if (result.dob) setDob(result.dob);
@@ -325,8 +367,8 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
     const missing = missingExpertFields({ ...v, dob, photo: !!(photo || current) }, required);
     if (missing.length) return toast({ title: 'Required fields are empty', description: missing.join(', '), variant: 'destructive' });
     // Without the new SQL file these would be dropped without any message
-    if (photo || v.summary || v.training || v.computer_skills || v.publications || v.referees) {
-      const check = await db.from('bd_experts').select('summary').limit(1);
+    if (photo || v.sectors?.length || v.summary || v.training || v.computer_skills || v.publications || v.referees) {
+      const check = await db.from('bd_experts').select('summary, sectors').limit(1);
       if (check.error) return toast({ title: 'Not saved', description: 'Run supabase/migrations/20270107_bd_expert_details.sql in Supabase first, then save again.', variant: 'destructive' });
     }
     if (similar.length && !confirm(`This looks like ${similar.map(s => s.full_name).join(', ')}, already in the database. Save anyway?`)) return;
@@ -334,6 +376,8 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
     const { data: id, error } = await db.rpc('bd_save_expert', { p_expert: v, p_id: expert?.id ?? null, p_expected: expert?.updated_at ?? null, p_dob: dob || null });
     if (error) { setSaving(false); return toast({ title: 'Not saved', description: error.message, variant: 'destructive' }); }
     const photoError = photo ? await savePhoto(id, photo.file) : null;
+    const cvError = cvFile ? await attachCv(id, cvFile) : null;
+    if (cvError) toast({ title: 'The CV file was not attached', description: `${cvError}. Upload it on the expert page.`, variant: 'destructive' });
     setSaving(false);
     if (photoError) toast({ title: 'Expert saved, but not the photo', description: `${photoError}. Open the expert, press Edit and add it again.`, variant: 'destructive' });
     else toast({ title: 'Expert saved', variant: 'success' });
@@ -344,6 +388,17 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
     <div className="space-y-4">
       <Button type="button" variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="mr-1 h-4 w-4" />Back</Button>
       <h2 className="text-lg font-bold">{expert ? `Edit ${expert.full_name}` : 'New expert'}</h2>
+      {!expert && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 dark:border-indigo-900 dark:bg-indigo-950/40">
+          <FileText className="h-5 w-5 text-indigo-700" />
+          <p className="min-w-[220px] flex-1 text-xs"><b className="block text-sm">Fill from any CV</b>Choose a PDF or Word CV in any layout. It is sent to Google's Gemini AI to be read, so make sure the person agreed. You check the form before anything is saved.</p>
+          <label className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-full bg-[#0F2041] px-4 text-xs font-semibold text-white hover:bg-[#1D3461]">
+            {readingCv ? <Spinner /> : <Upload className="h-4 w-4" />}{readingCv ? 'Reading the CV… up to a minute' : 'Upload a CV'}
+            <input type="file" aria-label="Upload a CV" accept=".pdf,.docx" className="sr-only" disabled={readingCv}
+              onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void readCv(file); }} />
+          </label>
+        </div>
+      )}
       {!expert && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-teal-200 bg-teal-50/60 p-3 dark:border-teal-900 dark:bg-teal-950/40">
           <FileSpreadsheet className="h-5 w-5 text-teal-700" />
@@ -392,6 +447,17 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
       <Block title="Skills" icon={Wrench}>
         <div className="grid gap-3 md:grid-cols-2">
           {field('profession', 'Profession')}{field('years_experience', 'Years of experience', 'number')}
+          <fieldset className="space-y-1 md:col-span-2">
+            <legend className="text-xs font-medium">{mark('sectors', 'Sectors')}</legend>
+            <div className="grid gap-1 sm:grid-cols-2 md:grid-cols-3">
+              {[...new Set([...data.config.lists.sectors, ...(v.sectors ?? [])])].filter(Boolean).map(s => (
+                <label key={s} className="flex items-center gap-2 text-xs">
+                  <input type="checkbox" checked={!!v.sectors?.includes(s)} onChange={e => set({ sectors: e.target.checked ? [...(v.sectors ?? []), s] : (v.sectors ?? []).filter(x => x !== s) })} />
+                  {s}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           {long('specialisations', 'Specialisations')}{long('qualifications', 'Key qualifications')}{long('countries', 'Countries worked in')}{long('memberships', 'Professional memberships')}
           {long('training', 'Training and certificates')}{long('computer_skills', 'Computer and other skills')}{long('publications', 'Publications')}{long('referees', 'References (name, position, contact)')}
         </div>

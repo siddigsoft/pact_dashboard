@@ -4,7 +4,7 @@ import { EXPERT_LISTS, RELATIONSHIPS, type Expert } from './experts';
 import type { Row } from './bids';
 import { INPUT, NAVY, box, dateValue, name, solid, text } from './template';
 
-type Kind = 'date' | 'long' | 'number' | 'relationship';
+type Kind = 'date' | 'long' | 'number' | 'relationship' | 'sectors';
 interface Field { id: keyof Expert | 'dob'; label: string; kind?: Kind; help?: string }
 
 const SHEET = 'New expert';
@@ -23,6 +23,7 @@ const IDENTITY: Field[] = [
 const SKILLS: Field[] = [
   { id: 'summary', label: 'Executive summary', kind: 'long' },
   { id: 'profession', label: 'Profession' },
+  { id: 'sectors', label: 'Sectors', kind: 'sectors', help: 'Pick one, or type several separated by ;' },
   { id: 'years_experience', label: 'Years of experience', kind: 'number', help: 'Whole number' },
   { id: 'specialisations', label: 'Specialisations', kind: 'long' },
   { id: 'qualifications', label: 'Key qualifications', kind: 'long' },
@@ -37,7 +38,7 @@ const FIELD_SECTIONS = [{ title: 'Identity and relationship', fields: IDENTITY }
 const ROWS = { languages: 5, education: 5, employment: 10, assignments: 10 };
 const WIDE = 6;
 
-export async function buildExpertTemplate(required: string[] = []): Promise<Workbook> {
+export async function buildExpertTemplate(required: string[] = [], sectors: string[] = []): Promise<Workbook> {
   const needed = new Set(['full_name', ...required]);
   const star = (id: string, label: string) => (needed.has(id) ? `${label} *` : label);
   const { default: ExcelJS } = await import('exceljs');
@@ -84,6 +85,12 @@ export async function buildExpertTemplate(required: string[] = []): Promise<Work
       // Kept as text so phone numbers keep their leading zeros and plus sign
       if (f.id === 'phone') cell.numFmt = '@';
       if (f.kind === 'date') cell.numFmt = 'yyyy-mm-dd';
+      if (f.kind === 'sectors' && sectors.length) {
+        const lists = book.getWorksheet('Lists') ?? book.addWorksheet('Lists', { state: 'hidden' });
+        lists.getColumn(1).values = sectors;
+        // Not strict: several sectors can be typed into the one cell
+        cell.dataValidation = { type: 'list', allowBlank: true, formulae: [`Lists!$A$1:$A$${sectors.length}`], showErrorMessage: false };
+      }
       if (f.kind === 'relationship') {
         cell.value = RELATIONSHIPS.external;
         cell.dataValidation = { type: 'list', allowBlank: true, formulae: [`"${Object.values(RELATIONSHIPS).join(',')}"`], showErrorMessage: true };
@@ -118,7 +125,7 @@ function monthValue(value: unknown): string | null {
   return m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? `${m[1]}-${m[2].padStart(2, '0')}` : null;
 }
 
-export function readExpertTemplate(book: Workbook): { expert: Partial<Expert>; dob: string; warnings: string[] } {
+export function readExpertTemplate(book: Workbook, sectors: string[] = []): { expert: Partial<Expert>; dob: string; warnings: string[] } {
   const sheet = book.getWorksheet(SHEET);
   if (!sheet) throw new Error('This is not the expert template. Get a fresh template and fill that.');
   const warnings: string[] = [];
@@ -148,6 +155,12 @@ export function readExpertTemplate(book: Workbook): { expert: Partial<Expert>; d
         const n = Number(value);
         if (Number.isInteger(n) && n >= 0 && n <= 80) expert[f.id] = n;
         else warnings.push(`${f.label}: "${value}" is not a whole number from 0 to 80.`);
+      } else if (f.kind === 'sectors') {
+        const parts = value.split(';').map(p => p.trim()).filter(Boolean);
+        const match = (p: string) => sectors.find(s => s.toLowerCase() === p.toLowerCase());
+        expert[f.id] = parts.map(p => match(p) ?? p);
+        const unknown = parts.filter(p => !match(p));
+        if (unknown.length) warnings.push(`Sectors not in the list, kept as typed: ${unknown.join(', ')}.`);
       } else if (f.kind === 'relationship') {
         const match = Object.entries(RELATIONSHIPS).find(([k, l]) => [k, l.toLowerCase()].includes(value.toLowerCase()));
         if (match) expert[f.id] = match[0]; else warnings.push(`Relationship: "${value}" is not in the list.`);
