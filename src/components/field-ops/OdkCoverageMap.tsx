@@ -1169,6 +1169,7 @@ export function OdkCoverageMap({
 
       const exportOpts: OdkMapExportOptions = {
         title: 'PACT Field Team GIS Coverage Map',
+        people: filteredRecords.filter(r => targetStates.some(st => st.stateId === r.resolvedStateId)),
         scopeLabel,
         activeFiltersLabel: activeFilterChips.length > 0 ? activeFilterChips.map(c => c.label).join(' · ') : undefined,
         basemap,

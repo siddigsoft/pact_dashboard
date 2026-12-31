@@ -1,3 +1,4 @@
+import { addDemographicsTable } from './odkDemographics';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { sudanRealStateBoundaries } from '@/data/sudanRealBoundaries';
@@ -34,6 +35,8 @@ export interface ExportLegendItem {
 }
 
 export interface OdkMapExportOptions {
+  /** People shown on the map, for the gender and experience table in the PDF. */
+  people?: { gender?: string | null; pactExperience?: string | null }[];
   title: string;
   scopeLabel: string;
   activeFiltersLabel?: string;
@@ -814,5 +817,6 @@ export async function exportOdkMapPdf(opts: OdkMapExportOptions): Promise<void> 
   }
 
   const slug = opts.scopeLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  if (opts.people) addDemographicsTable(doc, opts.people);
   doc.save(`PACT_Sudan_Map_${slug || 'all'}_${new Date().toISOString().slice(0, 10)}.pdf`);
 }

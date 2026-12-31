@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -69,6 +69,7 @@ import { OdkHubTargetConfigDialog } from '@/components/field-ops/OdkHubTargetCon
 import { OdkDocumentsPanel } from '@/components/field-ops/OdkDocumentsPanel';
 import { OdkUpdatesPanel } from '@/components/field-ops/OdkUpdatesPanel';
 import { OdkPublicUpdatesPanel, type PublicOdkRecord } from '@/components/field-ops/OdkPublicUpdatesPanel';
+import { EXPERIENCE_LEVELS, GENDERS, experienceLabel, genderLabel } from '@/components/field-ops/odkDemographics';
 import { parseOdkForm, setOdkFormDictionary } from '@/components/field-ops/odkFormDictionary';
 import { enrichUpdateSubmissions } from '@/components/field-ops/odkUpdateForms';
 import { useOdkAutoRefresh } from '@/components/field-ops/useOdkAutoRefresh';
@@ -186,6 +187,8 @@ function OdkDashboardInner({
   const [dateRange, setDateRange] = useState<DateRangePreset>('all');
   const [submissionType, setSubmissionType] = useState<SubmissionTypeFilter>('all');
   const [search, setSearch] = useState('');
+  const [genderFilter, setGenderFilter] = useState('__all__');
+  const [experienceFilter, setExperienceFilter] = useState('__all__');
   const [expandedHubs, setExpandedHubs] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(hubs.map(h => [h.id, true])),
   );
@@ -396,13 +399,21 @@ function OdkDashboardInner({
   const stateTargetsMap = useMemo(() => config?.state_targets ?? {}, [config]);
 
   // Apply Date Range + Submission Type filters globally (Power BI cross-filtering)
+  // The anonymous public feed carries neither answer, so it is never filtered by them
+  const matchesPerson = useCallback(
+    (r: OdkPersonnelRecord) =>
+      limited ||
+      ((genderFilter === '__all__' || genderLabel(r) === genderFilter) &&
+        (experienceFilter === '__all__' || experienceLabel(r) === experienceFilter)),
+    [limited, genderFilter, experienceFilter],
+  );
   const filteredPrimary = useMemo(
-    () => filterRecordsByDateAndType(rawPrimary, dateRange, submissionType),
-    [rawPrimary, dateRange, submissionType],
+    () => filterRecordsByDateAndType(rawPrimary, dateRange, submissionType).filter(matchesPerson),
+    [rawPrimary, dateRange, submissionType, matchesPerson],
   );
   const filteredSubmissionsRaw = useMemo(
-    () => filterRecordsByDateAndType(submissions, dateRange, submissionType),
-    [submissions, dateRange, submissionType],
+    () => filterRecordsByDateAndType(submissions, dateRange, submissionType).filter(matchesPerson),
+    [submissions, dateRange, submissionType, matchesPerson],
   );
 
   const analysis = useMemo(
@@ -488,6 +499,8 @@ function OdkDashboardInner({
     stateFilter !== '__all__' ||
     dateRange !== 'all' ||
     submissionType !== 'all' ||
+    genderFilter !== '__all__' ||
+    experienceFilter !== '__all__' ||
     statusFilter !== '__all__' ||
     search.trim().length > 0;
 
@@ -497,6 +510,8 @@ function OdkDashboardInner({
     setStatusFilter('__all__');
     setDateRange('all');
     setSubmissionType('all');
+    setGenderFilter('__all__');
+    setExperienceFilter('__all__');
     setSearch('');
   };
 
@@ -599,6 +614,8 @@ function OdkDashboardInner({
     activeHubLabel ?? 'All Area Offices',
     activeStateLabel ?? null,
     dateRange !== 'all' ? dateRange.toUpperCase() : null,
+    genderFilter !== '__all__' ? `Gender: ${genderFilter}` : null,
+    experienceFilter !== '__all__' ? `PACT experience: ${experienceFilter}` : null,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -614,7 +631,7 @@ function OdkDashboardInner({
       } else if (subView === 'readiness') {
         await exportReadinessTabExcel(bi, crossFilteredSubmissions, exportScopeLabel);
       } else if (subView === 'matrix') {
-        await exportMatrixTabExcel(filteredHubs, exportScopeLabel);
+        await exportMatrixTabExcel(filteredHubs, scopedAnalysis.resolvedRecords, exportScopeLabel);
       } else if (subView === 'roster' || subView === 'submissions') {
         await exportDirectoryTabExcel(filteredDirectory, bi, subView, publicMode);
       } else if (subView === 'documents' && canAccessDocuments) {
@@ -634,9 +651,9 @@ function OdkDashboardInner({
     } else if (subView === 'analytics') {
       exportAnalyticsTabPdf(bi, scopedAnalysis, exportScopeLabel);
     } else if (subView === 'readiness') {
-      exportReadinessTabPdf(bi, exportScopeLabel);
+      exportReadinessTabPdf(bi, crossFilteredSubmissions, exportScopeLabel);
     } else if (subView === 'matrix') {
-      exportMatrixTabPdf(filteredHubs, exportScopeLabel);
+      exportMatrixTabPdf(filteredHubs, scopedAnalysis.resolvedRecords, exportScopeLabel);
     } else if (subView === 'roster' || subView === 'submissions') {
       exportDirectoryTabPdf(filteredDirectory, bi, subView, exportScopeLabel);
     } else if (subView === 'documents' && canAccessDocuments) {
@@ -1177,6 +1194,24 @@ function OdkDashboardInner({
                 {statesForHub.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
               </SelectContent>
             </Select>
+            {!limited && (
+              <>
+                <Select value={genderFilter} onValueChange={setGenderFilter}>
+                  <SelectTrigger aria-label="Gender" className="w-[130px] h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">All Genders</SelectItem>
+                    {GENDERS.map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <Select value={experienceFilter} onValueChange={setExperienceFilter}>
+                  <SelectTrigger aria-label="PACT experience" className="w-[175px] h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">All PACT Experience</SelectItem>
+                    {EXPERIENCE_LEVELS.map(x => <SelectItem key={x} value={x}>{x}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </>
+            )}
             {subView === 'matrix' && (
               <Select value={statusFilter} onValueChange={v => setStatusFilter(v as any)}>
                 <SelectTrigger className="w-[140px] h-8 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
@@ -1545,6 +1580,8 @@ function OdkDashboardInner({
                   <th className="text-left px-3 py-2.5 font-semibold">State</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Locality</th>
                   <th className="text-left px-3 py-2.5 font-semibold">Role</th>
+                  {!limited && <th className="text-left px-3 py-2.5 font-semibold">Gender</th>}
+                  {!limited && <th className="text-left px-3 py-2.5 font-semibold">PACT Experience</th>}
                   <th className="text-center px-3 py-2.5 font-semibold">Readiness</th>
                   <th className="text-left px-3 py-2.5 font-semibold">{subView === 'submissions' ? 'Submitted' : 'Updated'}</th>
                   {!limited && <th className="text-right px-4 py-2.5 font-semibold">Record</th>}
@@ -1553,7 +1590,7 @@ function OdkDashboardInner({
               <tbody className="divide-y divide-slate-100">
                 {filteredDirectory.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-4 py-12 text-center text-slate-400">
+                    <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
                       {rawPrimary.length === 0
                         ? 'No ODK records synced yet.'
                         : 'No records match your current filters.'}
@@ -1590,6 +1627,8 @@ function OdkDashboardInner({
                         <td className="px-3 py-2.5 text-slate-700">{rec.resolvedStateName}</td>
                         <td className="px-3 py-2.5 text-slate-700">{rec.resolvedLocalityName}</td>
                         <td className="px-3 py-2.5 text-slate-600">{rec.role ?? '—'}</td>
+                        {!limited && <td className="px-3 py-2.5 text-slate-600">{genderLabel(rec)}</td>}
+                        {!limited && <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">{experienceLabel(rec)}</td>}
                         <td className="px-3 py-2.5 text-center">
                           <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                             readiness?.isReady

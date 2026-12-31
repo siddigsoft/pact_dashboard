@@ -1,3 +1,4 @@
+import { readExperience, readGender } from './odkDemographics';
 /**
  * The ODK "Update" form is shaped differently from the registration form: the
  * person's ID lives in SECTION_ID_PIN, only the edited sections are sent (often
@@ -54,7 +55,9 @@ export function enrichUpdateSubmissions(
       state_id: pick(sub.state_id, person?.state_id),
       locality_id: pick(sub.locality_id, person?.locality_id),
       role: pick(sub.role, person?.role),
-      gender: pick(sub.gender, person?.gender),
+      // An update form repeats only what changed, so fall back to the person's record
+      gender: readGender(sub) ?? (person ? readGender(person) : null),
+      pactExperience: readExperience(sub) ?? (person ? readExperience(person) : null),
       phone: pick(sub.phone, person?.phone),
       email: pick(sub.email, person?.email),
     };

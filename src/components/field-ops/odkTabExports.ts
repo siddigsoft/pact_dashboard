@@ -12,6 +12,7 @@ import {
   exportOdkGapReportPdf,
 } from './odkFieldTeamUtils';
 import type { OdkBiAnalytics } from './odkAnalyticsEngine';
+import { addDemographicsSheet, addDemographicsTable, experienceLabel, genderLabel } from './odkDemographics';
 import { formatOdkFieldName } from './odkFormFieldLabels';
 
 const NAVY = 'FF0F2041';
@@ -61,6 +62,9 @@ function createBrandedPdf(title: string, subtitle: string): { doc: jsPDF; startY
   doc.text(`${subtitle} · Generated ${new Date().toLocaleString()}`, 14, 17.5);
   return { doc, startY: 28 };
 }
+
+// Several files can belong to one person, who is counted once
+const uniquePeople = (docs: OdkSubmissionDocument[]) => [...new Map(docs.map(d => [d.record.id, d.record])).values()];
 
 const todayTag = () => new Date().toISOString().slice(0, 10);
 
@@ -175,6 +179,7 @@ export async function exportAnalyticsTabExcel(bi: OdkBiAnalytics, analysis: Cove
   wsInsights.addRow({ module: 'Reachability & Audit', metric: 'Rushed Submissions (<2 min)', value: bi.formInsights.reachabilityAndAudit.speederRecords.length });
   wsInsights.addRow({ module: 'Reachability & Audit', metric: 'Shared Device Groups', value: bi.formInsights.reachabilityAndAudit.sharedDeviceGroups.length });
 
+  addDemographicsSheet(wb, analysis.resolvedRecords);
   await downloadWorkbook(wb, `PACT_ODK_Deep_Analytics_${todayTag()}.xlsx`);
 }
 
@@ -230,6 +235,7 @@ export function exportAnalyticsTabPdf(bi: OdkBiAnalytics, analysis: CoverageGapA
     styles: { fontSize: 8 },
   });
 
+  addDemographicsTable(doc, analysis.resolvedRecords);
   doc.save(`PACT_ODK_Deep_Analytics_${todayTag()}.pdf`);
 }
 
@@ -281,6 +287,8 @@ export async function exportReadinessTabExcel(bi: OdkBiAnalytics, records: Resol
     { header: 'Readiness %', key: 'score', width: 14 },
     { header: 'Status', key: 'status', width: 16 },
     { header: 'Missing Items', key: 'missing', width: 36 },
+    { header: 'Gender', key: 'gender', width: 12 },
+    { header: 'PACT Experience', key: 'experience', width: 28 },
   ];
   styleHeaderRow(wsScore.getRow(1), TEAL);
   for (const r of records) {
@@ -292,6 +300,8 @@ export async function exportReadinessTabExcel(bi: OdkBiAnalytics, records: Resol
       score: rd ? `${rd.scorePct}%` : '—',
       status: rd?.isReady ? 'Ready to Deploy' : 'Pending',
       missing: rd?.missingItems.join(', ') || 'None',
+      gender: genderLabel(r),
+      experience: experienceLabel(r),
     });
   }
   const totalRow = wsScore.addRow({
@@ -304,10 +314,11 @@ export async function exportReadinessTabExcel(bi: OdkBiAnalytics, records: Resol
   });
   styleTotalRow(totalRow);
 
+  addDemographicsSheet(wb, records);
   await downloadWorkbook(wb, `PACT_ODK_Readiness_Quality_${todayTag()}.xlsx`);
 }
 
-export function exportReadinessTabPdf(bi: OdkBiAnalytics, scopeLabel: string) {
+export function exportReadinessTabPdf(bi: OdkBiAnalytics, records: ResolvedPersonnelRecord[], scopeLabel: string) {
   const { doc, startY } = createBrandedPdf(
     'PACT ODK — Deployment Readiness & Data Quality Audit',
     `Scope: ${scopeLabel} · Ready to Deploy: ${bi.readiness.readyPct}% · Data Health: ${bi.dataQuality.healthScorePct}%`,
@@ -332,11 +343,12 @@ export function exportReadinessTabPdf(bi: OdkBiAnalytics, scopeLabel: string) {
     styles: { fontSize: 8.5 },
   });
 
+  addDemographicsTable(doc, records);
   doc.save(`PACT_ODK_Readiness_Quality_${todayTag()}.pdf`);
 }
 
 // 4. Hub & State Matrix Tab Export (exact filtered hubs/states/localities)
-export async function exportMatrixTabExcel(filteredHubs: HubGapRow[], scopeLabel: string) {
+export async function exportMatrixTabExcel(filteredHubs: HubGapRow[], records: ResolvedPersonnelRecord[], scopeLabel: string) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Hub & State Gap Matrix');
   ws.columns = [
@@ -348,6 +360,8 @@ export async function exportMatrixTabExcel(filteredHubs: HubGapRow[], scopeLabel
     { header: 'Target', key: 'target', width: 12 },
     { header: 'Shortfall', key: 'shortfall', width: 12 },
     { header: 'Coverage %', key: 'pct', width: 14 },
+    { header: 'Male', key: 'male', width: 10 },
+    { header: 'Female', key: 'female', width: 10 },
   ];
   styleHeaderRow(ws.getRow(1));
 
@@ -372,6 +386,8 @@ export async function exportMatrixTabExcel(filteredHubs: HubGapRow[], scopeLabel
           target: loc.targetTotal,
           shortfall: loc.shortfall,
           pct: `${loc.coveragePct}%`,
+          male: loc.maleCount,
+          female: loc.femaleCount,
         });
       }
     }
@@ -389,10 +405,11 @@ export async function exportMatrixTabExcel(filteredHubs: HubGapRow[], scopeLabel
   });
   styleTotalRow(totalRow);
 
+  addDemographicsSheet(wb, records);
   await downloadWorkbook(wb, `PACT_ODK_Gap_Matrix_${todayTag()}.xlsx`);
 }
 
-export function exportMatrixTabPdf(filteredHubs: HubGapRow[], scopeLabel: string) {
+export function exportMatrixTabPdf(filteredHubs: HubGapRow[], records: ResolvedPersonnelRecord[], scopeLabel: string) {
   const { doc, startY } = createBrandedPdf('PACT ODK — Hub, State & Locality Gap Matrix', `Scope: ${scopeLabel}`);
   const rows: string[][] = [];
   for (const h of filteredHubs) {
@@ -406,18 +423,21 @@ export function exportMatrixTabPdf(filteredHubs: HubGapRow[], scopeLabel: string
           String(loc.actualTotal),
           String(loc.targetTotal),
           String(loc.shortfall),
+          String(loc.maleCount),
+          String(loc.femaleCount),
         ]);
       }
     }
   }
   autoTable(doc, {
     startY,
-    head: [['Area Office', 'State', 'Locality', 'Status', 'Active', 'Target', 'Shortfall']],
+    head: [['Area Office', 'State', 'Locality', 'Status', 'Active', 'Target', 'Shortfall', 'Male', 'Female']],
     body: rows,
     theme: 'grid',
     headStyles: { fillColor: [15, 32, 65], fontSize: 8 },
     styles: { fontSize: 7.5 },
   });
+  addDemographicsTable(doc, records);
   doc.save(`PACT_ODK_Gap_Matrix_${todayTag()}.pdf`);
 }
 
@@ -438,6 +458,7 @@ export async function exportDirectoryTabExcel(
     { header: 'Locality', key: 'locality', width: 20 },
     { header: 'Role', key: 'role', width: 18 },
     { header: 'Gender', key: 'gender', width: 12 },
+    { header: 'PACT Experience', key: 'experience', width: 28 },
     ...(!publicMode
       ? [
           { header: 'Phone', key: 'phone', width: 16 },
@@ -458,7 +479,8 @@ export async function exportDirectoryTabExcel(
       state: r.resolvedStateName,
       locality: r.resolvedLocalityName,
       role: r.role ?? '—',
-      gender: r.gender ?? '—',
+      gender: genderLabel(r),
+      experience: experienceLabel(r),
       phone: r.phone ?? '—',
       email: r.email ?? '—',
       readiness: rd ? `${rd.scorePct}%` : '—',
@@ -473,6 +495,7 @@ export async function exportDirectoryTabExcel(
   });
   styleTotalRow(totalRow);
 
+  if (!publicMode) addDemographicsSheet(wb, records);
   await downloadWorkbook(wb, `PACT_ODK_${mode === 'submissions' ? 'Submissions' : 'Personnel'}_${todayTag()}.xlsx`);
 }
 
@@ -486,7 +509,7 @@ export function exportDirectoryTabPdf(
   const { doc, startY } = createBrandedPdf(title, `Scope: ${scopeLabel} · Records: ${records.length}`);
   autoTable(doc, {
     startY,
-    head: [['Full Name', 'Area Office', 'State', 'Locality', 'Role', 'Readiness', 'Date']],
+    head: [['Full Name', 'Area Office', 'State', 'Locality', 'Role', 'Gender', 'PACT Experience', 'Readiness', 'Date']],
     body: records.map(r => {
       const rd = bi.readiness.byRecordId.get(r.id);
       return [
@@ -495,6 +518,8 @@ export function exportDirectoryTabPdf(
         r.resolvedStateName,
         r.resolvedLocalityName,
         r.role ?? '—',
+        genderLabel(r),
+        experienceLabel(r),
         rd ? `${rd.scorePct}%` : '—',
         r.timestamp ? new Date(r.timestamp).toLocaleDateString() : '—',
       ];
@@ -503,6 +528,7 @@ export function exportDirectoryTabPdf(
     headStyles: { fillColor: [15, 32, 65], fontSize: 8 },
     styles: { fontSize: 8 },
   });
+  addDemographicsTable(doc, records);
   doc.save(`PACT_ODK_${mode === 'submissions' ? 'Submissions' : 'Personnel'}_${todayTag()}.pdf`);
 }
 
@@ -518,6 +544,8 @@ export async function exportDocumentsTabExcel(docs: OdkSubmissionDocument[], sco
     { header: 'State', key: 'state', width: 18 },
     { header: 'Locality', key: 'locality', width: 18 },
     { header: 'File Type', key: 'kind', width: 12 },
+    { header: 'Gender', key: 'gender', width: 12 },
+    { header: 'PACT Experience', key: 'experience', width: 28 },
     { header: 'Original File', key: 'filename', width: 26 },
     { header: 'Submitted At', key: 'timestamp', width: 20 },
   ];
@@ -533,6 +561,8 @@ export async function exportDocumentsTabExcel(docs: OdkSubmissionDocument[], sco
       state: d.record.resolvedStateName,
       locality: d.record.resolvedLocalityName,
       kind: d.kind.toUpperCase(),
+      gender: genderLabel(d.record),
+      experience: experienceLabel(d.record),
       filename: d.filename,
       timestamp: d.record.timestamp ? new Date(d.record.timestamp).toLocaleString() : '—',
     });
@@ -540,6 +570,7 @@ export async function exportDocumentsTabExcel(docs: OdkSubmissionDocument[], sco
   const totalRow = ws.addRow({ fieldLabel: `TOTAL (${docs.length} Uploaded Files · ${scopeLabel})` });
   styleTotalRow(totalRow);
 
+  addDemographicsSheet(wb, uniquePeople(docs));
   await downloadWorkbook(wb, `PACT_ODK_Documents_Manifest_${todayTag()}.xlsx`);
 }
 
@@ -550,7 +581,7 @@ export function exportDocumentsTabPdf(docs: OdkSubmissionDocument[], scopeLabel:
   );
   autoTable(doc, {
     startY,
-    head: [['Document Type', 'Form Section', 'Person', 'Area Office', 'State', 'Type', 'Date']],
+    head: [['Document Type', 'Form Section', 'Person', 'Area Office', 'State', 'Gender', 'PACT Experience', 'Type', 'Date']],
     body: docs.map(d => {
       const f = formatOdkFieldName(d.fieldName);
       return [
@@ -559,6 +590,8 @@ export function exportDocumentsTabPdf(docs: OdkSubmissionDocument[], scopeLabel:
         d.record.full_name ?? 'ODK Submission',
         d.record.resolvedHubName,
         d.record.resolvedStateName,
+        genderLabel(d.record),
+        experienceLabel(d.record),
         d.kind.toUpperCase(),
         d.record.timestamp ? new Date(d.record.timestamp).toLocaleDateString() : '—',
       ];
@@ -567,5 +600,6 @@ export function exportDocumentsTabPdf(docs: OdkSubmissionDocument[], scopeLabel:
     headStyles: { fillColor: [15, 32, 65], fontSize: 8 },
     styles: { fontSize: 8 },
   });
+  addDemographicsTable(doc, uniquePeople(docs));
   doc.save(`PACT_ODK_Documents_Manifest_${todayTag()}.pdf`);
 }

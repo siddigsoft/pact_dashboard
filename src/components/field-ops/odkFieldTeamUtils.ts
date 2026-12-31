@@ -1,3 +1,4 @@
+import { addDemographicsSheet, addDemographicsTable, experienceLabel, readExperience, readGender } from './odkDemographics';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
 import { jsPDF } from 'jspdf';
@@ -78,6 +79,7 @@ export interface OdkPersonnelRecord {
   locality_id: string | null;
   role: string | null;
   gender: string | null;
+  pactExperience?: string | null;
   phone: string | null;
   email: string | null;
   employment_status: string | null;
@@ -391,7 +393,9 @@ export function resolvePersonnelRecord(record: OdkPersonnelRecord): ResolvedPers
     resolvedLocalityId: resolvedLocality?.id ?? null,
     resolvedLocalityName: resolvedLocality?.name ?? rawLocalityCandidate ?? 'Unassigned Locality',
     roleBucket: classifyRole(record.role),
-    genderBucket: classifyGender(record.gender),
+    gender: readGender(record),
+    pactExperience: readExperience(record),
+    genderBucket: classifyGender(readGender(record)),
   };
 }
 
@@ -832,6 +836,7 @@ export async function exportOdkGapReportExcel(
     { width: 18 },
     { width: 24 },
     { width: 14 },
+    { width: 28 },
   ];
   const rHead = rosterWs.addRow([
     'Full Name',
@@ -843,6 +848,7 @@ export async function exportOdkGapReportExcel(
     'Phone',
     'Email',
     'Status',
+    'PACT Experience',
   ]);
   rHead.height = 22;
   rHead.eachCell(c => {
@@ -862,12 +868,15 @@ export async function exportOdkGapReportExcel(
       r.phone ?? '—',
       r.email ?? '—',
       r.employment_status ?? 'Active',
+      experienceLabel(r),
     ]);
     row.eachCell(c => {
       c.border = thinBorder;
       c.font = { name: 'Calibri', size: 9.5 };
     });
   }
+
+  addDemographicsSheet(wb, analysis.resolvedRecords);
 
   const buffer = await wb.xlsx.writeBuffer();
   saveAs(
@@ -939,6 +948,7 @@ export function exportOdkGapReportPdf(
     });
   }
 
+  addDemographicsTable(doc, analysis.resolvedRecords);
   doc.save(`PACT_ODK_Field_Team_Gap_Report_${new Date().toISOString().slice(0, 10)}.pdf`);
 }
 

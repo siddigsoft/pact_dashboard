@@ -28,6 +28,7 @@ import {
   Clock,
   ShieldAlert,
 } from 'lucide-react';
+import { demographics } from './odkDemographics';
 import type { AoLeaderboardRow, OdkBiAnalytics } from './odkAnalyticsEngine';
 import type { CoverageGapAnalysis } from './odkFieldTeamUtils';
 
@@ -111,6 +112,43 @@ export function AoLeaderboardStrip({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+function GenderExperience({ records }: { records: CoverageGapAnalysis['resolvedRecords'] }) {
+  const { rows, total } = demographics(records);
+  const share = (n: number) => (total.total ? Math.round((n / total.total) * 100) : 0);
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Gender</h3>
+        {([['Male', total.male, '#2563eb'], ['Female', total.female, '#db2777'], ['Not stated', total.notStated, '#94a3b8']] as const).map(([label, n, color]) => (
+          <div key={label} className="space-y-1">
+            <div className="flex justify-between text-xs"><span className="text-slate-600">{label}</span><span className="font-bold text-slate-900">{n} ({share(n)}%)</span></div>
+            <div className="h-1.5 rounded-full bg-slate-100"><div className="h-1.5 rounded-full" style={{ width: `${share(n)}%`, backgroundColor: color }} /></div>
+          </div>
+        ))}
+      </div>
+      <div className="lg:col-span-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">PACT experience by gender</h3>
+        {rows.length ? (
+          <div className="h-[260px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={rows} layout="vertical" margin={{ left: 8, right: 8 }}>
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                <YAxis type="category" dataKey="experience" width={170} tick={{ fontSize: 11 }} interval={0} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Bar dataKey="male" name="Male" stackId="g" fill="#2563eb" />
+                <Bar dataKey="female" name="Female" stackId="g" fill="#db2777" />
+                <Bar dataKey="notStated" name="Not stated" stackId="g" fill="#94a3b8" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        ) : <p className="text-xs text-slate-400">No records yet</p>}
+      </div>
     </div>
   );
 }
@@ -344,6 +382,8 @@ export function OdkExecutiveAnalyticsPanel({
           </div>
         </div>
       </div>
+
+      {!limited && <GenderExperience records={analysis.resolvedRecords} />}
 
       {/* Surge Mobility, Access Barriers & Contract Readiness (Sections A, B & M) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
