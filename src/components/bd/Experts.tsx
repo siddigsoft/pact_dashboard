@@ -386,8 +386,11 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
 
   return (
     <div className="space-y-4">
-      <Button type="button" variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="mr-1 h-4 w-4" />Back</Button>
-      <h2 className="text-lg font-bold">{expert ? `Edit ${expert.full_name}` : 'New expert'}</h2>
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-card p-3 shadow-sm">
+        <Button type="button" variant="ghost" size="sm" onClick={onBack}><ArrowLeft className="mr-1 h-4 w-4" />Back</Button>
+        <h2 className="mr-auto text-lg font-bold">{expert ? `Edit ${expert.full_name}` : v.full_name?.trim() || 'New expert'}</h2>
+        <ActionButton size="sm" loading={saving} onClick={save}><Save className="mr-1 h-4 w-4" />Save expert</ActionButton>
+      </div>
       {!expert && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 dark:border-indigo-900 dark:bg-indigo-950/40">
           <FileText className="h-5 w-5 text-indigo-700" />
@@ -462,12 +465,25 @@ function ExpertForm({ data, expert, onBack, saved }: { data: BdData; expert: Exp
         return (
           <Block key={key} title={mark(key, title)} icon={key === 'employment' ? Briefcase : GraduationCap}>
             {rows.map((r, i) => (
-              <div key={i} className="flex flex-wrap items-start gap-2 md:flex-nowrap">
-                {columns.map(([col, label, type]) => (
-                  <Input key={col} aria-label={`${title}: ${label}`} placeholder={label} title={label} type={type ?? 'text'} value={r[col] ?? ''}
-                    onChange={e => set({ [key]: rows.map((x, j) => (j === i ? { ...x, [col]: e.target.value } : x)) })} />
-                ))}
-                <Button type="button" size="icon" variant="ghost" aria-label="Remove row" onClick={() => set({ [key]: rows.filter((_, j) => j !== i) })}><Trash2 className="h-4 w-4" /></Button>
+              <div key={i} className="space-y-2 rounded-lg border p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-muted-foreground">{title} {i + 1}</span>
+                  <Button type="button" size="icon" variant="ghost" className="h-7 w-7" aria-label="Remove row" onClick={() => set({ [key]: rows.filter((_, j) => j !== i) })}><Trash2 className="h-4 w-4" /></Button>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {columns.map(([col, label, type]) => {
+                    const long = col === 'duties' || col === 'description';
+                    const props = {
+                      'aria-label': `${title}: ${label}`, value: r[col] ?? '',
+                      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => set({ [key]: rows.map((x, j) => (j === i ? { ...x, [col]: e.target.value } : x)) }),
+                    };
+                    return (
+                      <label key={col} className={`block space-y-1 text-xs font-medium ${long ? 'sm:col-span-2 lg:col-span-3' : ''}`}>{label}
+                        {long ? <Textarea rows={3} {...props} /> : <Input type={type ?? 'text'} {...props} />}
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             ))}
             <Button type="button" size="sm" variant="outline" onClick={() => set({ [key]: [...rows, {}] })}><Plus className="mr-1 h-4 w-4" />Add row</Button>
