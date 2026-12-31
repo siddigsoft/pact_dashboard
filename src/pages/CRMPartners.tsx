@@ -11,6 +11,7 @@ import {
   DollarSign, Users, CheckCircle2, Clock, AlertCircle, FolderKanban,
   MoreVertical, PhoneCall, Send, Briefcase
 } from 'lucide-react';
+import { BD_BUTTONS, FilterBar, Kpi, KpiRow, LineSkeleton, TableCard, tableHead } from '@/components/bd/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -311,81 +312,35 @@ export default function CRMPartners() {
 
   // ─── Render ────────────────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col h-full min-h-screen bg-gray-50 dark:bg-gray-950">
-      {/* Header */}
-      <div className="bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 px-6 py-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-              <Handshake className="h-5 w-5 text-blue-600" />
-              Partners & Donors
-            </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-              Manage partner organizations, donors, and engagement history
-            </p>
-          </div>
-          {canManage && (
-            <Button onClick={openAdd} className="gap-2">
-              <Plus className="h-4 w-4" /> Add Organization
-            </Button>
-          )}
-        </div>
-      </div>
+    <div className="space-y-4">
+      <KpiRow>
+        <Kpi label="Total Organizations" value={stats.total} note={`${filtered.length} shown`} icon={Building2} tone="navy" />
+        <Kpi label="Donors" value={stats.donors} note="Funding organisations" icon={DollarSign} tone="teal" />
+        <Kpi label="Active" value={stats.active} note="Current relationships" icon={CheckCircle2} tone="green" />
+        <Kpi label="Prospects" value={stats.prospect} note="Not yet active" icon={Clock} tone="amber" />
+      </KpiRow>
 
-      <div className="flex-1 overflow-auto p-6 space-y-5">
-        {/* Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          {[
-            { label: 'Total Organizations', value: stats.total, icon: Building2, color: 'text-blue-600' },
-            { label: 'Donors', value: stats.donors, icon: DollarSign, color: 'text-purple-600' },
-            { label: 'Active', value: stats.active, icon: CheckCircle2, color: 'text-emerald-600' },
-            { label: 'Prospects', value: stats.prospect, icon: Clock, color: 'text-amber-600' },
-          ].map(s => (
-            <Card key={s.label} className="border border-gray-200 dark:border-gray-800">
-              <CardContent className="p-4 flex items-center gap-3">
-                <div className={`rounded-lg bg-gray-100 dark:bg-gray-800 p-2`}>
-                  <s.icon className={`h-5 w-5 ${s.color}`} />
-                </div>
-                <div>
-                  <p className="text-2xl font-bold text-gray-900 dark:text-white">{s.value}</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">{s.label}</p>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-
-        {/* Filters */}
-        <div className="flex flex-wrap gap-3">
+      <FilterBar actions={<>
+        <Button type="button" size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={loadPartners} disabled={loading} title="Refresh">
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />Refresh
+        </Button>
+        {canManage && <Button type="button" size="sm" className="h-8 text-xs gap-1.5" onClick={openAdd}><Plus className="h-3.5 w-3.5" />Add Organization</Button>}
+      </>}>
           {isFilterVisible('crm-partners.search') && (
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-              <Input
-                placeholder="Search by name, contact, sector..."
-                className="pl-9"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-              />
-            </div>
+            <Input aria-label="Search by name, contact, sector..." placeholder="Search by name, contact, sector..." value={search} onChange={e => setSearch(e.target.value)} className="h-8 min-h-0 w-56 rounded-md px-2 py-1 text-xs md:text-xs" />
           )}
           {isFilterVisible('crm-partners.type') && (
             <Select value={filterType} onValueChange={setFilterType}>
-              <SelectTrigger className="w-44">
-                <SelectValue placeholder="All types" />
-              </SelectTrigger>
+              <SelectTrigger className="h-8 min-h-0 w-44 rounded-md text-xs"><SelectValue placeholder="All Types" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Types</SelectItem>
-                {PARTNER_TYPES.map(t => (
-                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                ))}
+                {PARTNER_TYPES.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
               </SelectContent>
             </Select>
           )}
           {isFilterVisible('crm-partners.status') && (
             <Select value={filterStatus} onValueChange={setFilterStatus}>
-              <SelectTrigger className="w-40">
-                <SelectValue placeholder="All statuses" />
-              </SelectTrigger>
+              <SelectTrigger className="h-8 min-h-0 w-40 rounded-md text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Statuses</SelectItem>
                 <SelectItem value="active">Active</SelectItem>
@@ -394,123 +349,69 @@ export default function CRMPartners() {
               </SelectContent>
             </Select>
           )}
-          <Button variant="ghost" size="icon" onClick={loadPartners} title="Refresh">
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-          </Button>
-        </div>
+      </FilterBar>
 
-        {/* Partner Grid */}
-        {loading ? (
-          <div className="flex items-center justify-center py-20">
-            <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+      {loading && !partners.length ? (
+        <TableCard><div className="p-4"><LineSkeleton lines={8} /></div></TableCard>
+      ) : filtered.length === 0 ? (
+        <TableCard>
+          <div className="py-10 text-center text-sm text-muted-foreground">
+            <p>{partners.length === 0 ? 'No organizations found' : 'No organizations found'}</p>
+            {partners.length === 0 && canManage && <Button type="button" size="sm" className="mt-3 h-8 text-xs gap-1.5" onClick={openAdd}><Plus className="h-3.5 w-3.5" />Add first organization</Button>}
           </div>
-        ) : filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-gray-400">
-            <Building2 className="h-12 w-12 mb-3 opacity-30" />
-            <p className="text-lg font-medium">No organizations found</p>
-            {canManage && (
-              <Button variant="outline" className="mt-4 gap-2" onClick={openAdd}>
-                <Plus className="h-4 w-4" /> Add first organization
-              </Button>
-            )}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filtered.map(partner => (
-              <Card
-                key={partner.id}
-                className="border border-gray-200 dark:border-gray-800 hover:border-blue-300 dark:hover:border-blue-700 cursor-pointer transition-all hover:shadow-md"
-                onClick={() => setSelectedPartner(partner)}
-              >
-                <CardContent className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap mb-1">
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${TYPE_COLOR[partner.type] || 'bg-gray-100 text-gray-600'}`}>
-                          {PARTNER_TYPES.find(t => t.value === partner.type)?.label || partner.type}
-                        </span>
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_CONFIG[partner.status]?.color || ''}`}>
-                          {STATUS_CONFIG[partner.status]?.label || partner.status}
-                        </span>
-                      </div>
-                      <h3 className="font-semibold text-gray-900 dark:text-white text-sm leading-snug line-clamp-2">
-                        {partner.name}
-                      </h3>
-                      {partner.sector && (
-                        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">{partner.sector}</p>
-                      )}
-                    </div>
+        </TableCard>
+      ) : (
+        <TableCard>
+          <table className="w-full text-sm">
+            <thead className={tableHead}><tr>{['Organization', 'Type', 'Relationship', 'Country', 'Focal point', 'Contact', 'Added', ''].map((h, i) => <th key={i} className="p-2">{h}</th>)}</tr></thead>
+            <tbody>
+              {filtered.map(partner => (
+                <tr key={partner.id} className="cursor-pointer border-t align-top hover:bg-muted/50" onClick={() => setSelectedPartner(partner)}>
+                  <td className="p-2">
+                    <button type="button" className="text-left font-medium">{partner.name}</button>
+                    {partner.sector && <p className="text-xs text-muted-foreground">{partner.sector}</p>}
+                  </td>
+                  <td className="p-2"><span className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${TYPE_COLOR[partner.type] || 'bg-gray-100 text-gray-600'}`}>{PARTNER_TYPES.find(t => t.value === partner.type)?.label || partner.type}</span></td>
+                  <td className="p-2"><span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_CONFIG[partner.status]?.color || ''}`}>{STATUS_CONFIG[partner.status]?.label || partner.status}</span></td>
+                  <td className="p-2">{partner.country || '—'}</td>
+                  <td className="p-2">{partner.focal_point_name || '—'}</td>
+                  <td className="p-2 text-xs">
+                    {partner.email && <p>{partner.email}</p>}
+                    {partner.phone && <p>{partner.phone}</p>}
+                    {!partner.email && !partner.phone && '—'}
+                  </td>
+                  <td className="whitespace-nowrap p-2">{format(new Date(partner.created_at), 'MMM d, yyyy')}</td>
+                  <td className="p-2 text-right">
                     {canManage && (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild onClick={e => e.stopPropagation()}>
-                          <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0">
-                            <MoreVertical className="h-3.5 w-3.5" />
-                          </Button>
+                          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Actions for ${partner.name}`}><MoreVertical className="h-3.5 w-3.5" /></Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           <DropdownMenuItem onClick={e => { e.stopPropagation(); openEdit(partner); }}>
                             <Edit2 className="h-3.5 w-3.5 mr-2" /> Edit
                           </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className="text-red-600"
-                            onClick={e => { e.stopPropagation(); deletePartner(partner.id); }}
-                          >
+                          <DropdownMenuItem className="text-red-600" onClick={e => { e.stopPropagation(); deletePartner(partner.id); }}>
                             <Trash2 className="h-3.5 w-3.5 mr-2" /> Delete
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     )}
-                  </div>
-
-                  <Separator className="my-3" />
-
-                  <div className="space-y-1.5">
-                    {partner.focal_point_name && (
-                      <div className="flex items-center gap-1.5 text-[12px] text-gray-600 dark:text-gray-400">
-                        <User className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{partner.focal_point_name}</span>
-                      </div>
-                    )}
-                    {partner.email && (
-                      <div className="flex items-center gap-1.5 text-[12px] text-gray-600 dark:text-gray-400">
-                        <Mail className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{partner.email}</span>
-                      </div>
-                    )}
-                    {partner.phone && (
-                      <div className="flex items-center gap-1.5 text-[12px] text-gray-600 dark:text-gray-400">
-                        <Phone className="h-3.5 w-3.5 shrink-0" />
-                        <span>{partner.phone}</span>
-                      </div>
-                    )}
-                    {partner.country && (
-                      <div className="flex items-center gap-1.5 text-[12px] text-gray-600 dark:text-gray-400">
-                        <MapPin className="h-3.5 w-3.5 shrink-0" />
-                        <span>{partner.country}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-between">
-                    <span className="text-[11px] text-gray-400">
-                      Added {format(new Date(partner.created_at), 'MMM d, yyyy')}
-                    </span>
-                    <ChevronRight className="h-4 w-4 text-gray-400" />
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-      </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableCard>
+      )}
 
       {/* ── Partner Detail Sheet ──────────────────────────────────────────── */}
       <Sheet open={!!selectedPartner} onOpenChange={open => { if (!open) setSelectedPartner(null); }}>
-        <SheetContent className="w-full sm:max-w-xl overflow-y-auto p-0">
+        <SheetContent className={`w-full sm:max-w-xl overflow-y-auto p-0 ${BD_BUTTONS}`}>
           {selectedPartner && (
             <>
               {/* Sheet header */}
-              <div className="bg-[#0F2041] text-white p-5">
+              <div className="border-b-2 border-teal-500 bg-gradient-to-r from-[#0F2041] via-[#1D3461] to-[#0f5e59] p-5 text-white">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap mb-1">
@@ -720,7 +621,7 @@ export default function CRMPartners() {
 
       {/* ── Add/Edit Partner Dialog ───────────────────────────────────────── */}
       <Dialog open={showPartnerDialog} onOpenChange={setShowPartnerDialog}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className={`max-w-2xl max-h-[90vh] overflow-y-auto ${BD_BUTTONS}`}>
           <DialogHeader>
             <DialogTitle>{isEditMode ? 'Edit Organization' : 'Add Organization'}</DialogTitle>
           </DialogHeader>
@@ -888,7 +789,7 @@ export default function CRMPartners() {
 
       {/* ── Log Engagement Dialog ─────────────────────────────────────────── */}
       <Dialog open={showEngDialog} onOpenChange={setShowEngDialog}>
-        <DialogContent className="max-w-md">
+        <DialogContent className={`max-w-md ${BD_BUTTONS}`}>
           <DialogHeader>
             <DialogTitle>Log Engagement</DialogTitle>
           </DialogHeader>

@@ -4,7 +4,7 @@ import { useAppContext } from '@/context/AppContext';
 import { useNavigate } from 'react-router-dom';
 import { format, parseISO } from 'date-fns';
 import {
-  TrendingUp, Plus, Search, DollarSign, Building2,
+  TrendingUp, Plus, DollarSign, Building2,
   Edit2, Trash2, Loader2, RefreshCw, Calendar, Target,
   ChevronRight, ArrowRight, FolderPlus, CheckCircle2
 } from 'lucide-react';
@@ -13,6 +13,7 @@ import type { ProjectType } from '@/types/project';
 import { useBdAccess } from '@/hooks/use-bd-access';
 import { canStartProposal, useBdCrmLinks } from '@/hooks/use-bd-crm-links';
 import { nextStages } from '@/lib/crmStages';
+import { BD_BUTTONS, FilterBar, Kpi, KpiRow, LineSkeleton, Pill, TableCard } from '@/components/bd/ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -287,91 +288,48 @@ export default function CRMOpportunities() {
   const totalPipeline = filtered.filter(o => !['won','lost','not_pursued'].includes(o.stage)).reduce((s, o) => s + (o.value_usd || 0), 0);
   const totalWon = filtered.filter(o => o.stage === 'won').reduce((s, o) => s + (o.value_usd || 0), 0);
 
+  const open = opps.filter(o => !['won','lost','not_pursued'].includes(o.stage));
+
   return (
-    <div className="min-h-screen bg-background">
-      <div className="bg-gradient-to-r from-[#0F2041] to-[#1D3461] text-white px-6 py-8">
-        <div className="flex items-center justify-between flex-wrap gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center">
-              <TrendingUp className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold">Pipeline</h1>
-              <p className="text-blue-200 text-sm">{opps.filter(o => !['won','lost','not_pursued'].includes(o.stage)).length} open opportunities</p>
-            </div>
-          </div>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={load} disabled={loading}
-              className="border-white/30 text-white hover:bg-white/10">
-              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+    <div className="space-y-4">
+      <KpiRow>
+        <Kpi label="Open Pipeline" value={fmtCurrency(totalPipeline)} note="Value still open in this view" icon={DollarSign} tone="navy" />
+        <Kpi label="Open opportunities" value={open.length} note="Not yet won, lost or dropped" icon={Target} tone="teal" />
+        <Kpi label="Won This View" value={fmtCurrency(totalWon)} note="Value of won deals" icon={CheckCircle2} tone="green" />
+        <Kpi label="Total Deals" value={filtered.length} note="Shown with these filters" icon={TrendingUp} tone="amber" />
+      </KpiRow>
+
+      <FilterBar actions={<>
+        <Pill active={viewMode === 'board'} onClick={() => setViewMode('board')}>Board</Pill>
+        <Pill active={viewMode === 'list'} onClick={() => setViewMode('list')}>List</Pill>
+        <Button type="button" size="sm" variant="outline" className="h-8 text-xs gap-1.5" onClick={load} disabled={loading}>
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin motion-reduce:animate-none' : ''}`} />Refresh
             </Button>
-            {canCreate && <Button size="sm" onClick={openNew} className="bg-white text-[#0F2041] hover:bg-blue-50">
-              <Plus className="h-4 w-4 mr-1" /> New Opportunity
-            </Button>}
-          </div>
-        </div>
+        {canCreate && <Button type="button" size="sm" className="h-8 text-xs gap-1.5" onClick={openNew}><Plus className="h-3.5 w-3.5" />New Opportunity</Button>}
+      </>}>
+          {isFilterVisible('crm-opportunities.search') && (
+            <Input aria-label="Search opportunities..." placeholder="Search opportunities..." value={search} onChange={e => setSearch(e.target.value)} className="h-8 min-h-0 w-56 rounded-md px-2 py-1 text-xs md:text-xs" />
+          )}
+          {isFilterVisible('crm-opportunities.stage') && (
+            <Select value={stageFilter} onValueChange={setStageFilter}>
+              <SelectTrigger className="h-8 min-h-0 w-44 rounded-md text-xs"><SelectValue placeholder="All Stages" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Stages</SelectItem>
+                {STAGES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+      </FilterBar>
 
-        {/* Summary Strip */}
-        <div className="grid grid-cols-3 gap-3 mt-6">
-          <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <div className="text-blue-200 text-xs font-medium mb-1">Open Pipeline</div>
-            <div className="text-white text-lg font-bold">{fmtCurrency(totalPipeline)}</div>
-          </div>
-          <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <div className="text-blue-200 text-xs font-medium mb-1">Won This View</div>
-            <div className="text-green-300 text-lg font-bold">{fmtCurrency(totalWon)}</div>
-          </div>
-          <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-            <div className="text-blue-200 text-xs font-medium mb-1">Total Deals</div>
-            <div className="text-white text-lg font-bold">{filtered.length}</div>
-          </div>
-        </div>
-      </div>
-
-      <div className="p-6">
-        {/* Filters + View Toggle */}
-        <div className="flex flex-col sm:flex-row gap-3 mb-6">
-            {isFilterVisible('crm-opportunities.search') && (
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input placeholder="Search opportunities..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
-              </div>
-            )}
-            {isFilterVisible('crm-opportunities.stage') && (
-              <Select value={stageFilter} onValueChange={setStageFilter}>
-                <SelectTrigger className="w-full sm:w-44">
-                  <SelectValue placeholder="All stages" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Stages</SelectItem>
-                  {STAGES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            )}
-          <div className="flex border rounded-lg overflow-hidden">
-            <button onClick={() => setViewMode('board')}
-              className={`px-3 py-2 text-xs font-medium transition-colors ${viewMode === 'board' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>
-              Board
-            </button>
-            <button onClick={() => setViewMode('list')}
-              className={`px-3 py-2 text-xs font-medium transition-colors ${viewMode === 'list' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted'}`}>
-              List
-            </button>
-          </div>
-        </div>
-
-        {loading ? (
-          <div className="flex items-center justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+        {loading && !opps.length ? (
+          <TableCard><div className="p-4"><LineSkeleton lines={8} /></div></TableCard>
         ) : filtered.length === 0 ? (
-          <div className="text-center py-16 text-muted-foreground">
-            <Target className="h-12 w-12 mx-auto mb-3 opacity-30" />
-            <p className="font-medium">{opps.length === 0 ? 'No opportunities yet' : 'No opportunities match your search'}</p>
-            {opps.length === 0 && canCreate && (
-              <Button className="mt-4" onClick={openNew}>
-                <Plus className="h-4 w-4 mr-1" /> Create first opportunity
-              </Button>
-            )}
+          <TableCard>
+          <div className="py-10 text-center text-sm text-muted-foreground">
+            <p>{opps.length === 0 ? 'No opportunities yet' : 'No opportunities match your search'}</p>
+            {opps.length === 0 && canCreate && <Button type="button" size="sm" className="mt-3 h-8 text-xs gap-1.5" onClick={openNew}><Plus className="h-3.5 w-3.5" />Create first opportunity</Button>}
           </div>
+        </TableCard>
         ) : viewMode === 'board' ? (
           /* Board View */
           <div className="flex gap-4 overflow-x-auto pb-4">
@@ -379,7 +337,7 @@ export default function CRMOpportunities() {
               const items = filtered.filter(o => o.stage === stage.value);
               const colValue = items.reduce((s, o) => s + (o.value_usd || 0), 0);
               return (
-                <div key={stage.value} className="flex-shrink-0 w-72">
+                <div key={stage.value} className="w-72 flex-shrink-0 rounded-xl border bg-card p-3 shadow-sm">
                   <div className="flex items-center justify-between mb-3">
                     <div className="flex items-center gap-2">
                       <div className={`w-2.5 h-2.5 rounded-full ${stage.color}`} />
@@ -392,7 +350,7 @@ export default function CRMOpportunities() {
                     {items.map(o => {
                       const isConverted = convertedOppIds.has(o.id);
                       return (
-                        <Card key={o.id} className="hover:shadow-md transition-shadow cursor-default">
+                        <Card key={o.id} className="cursor-default rounded-xl shadow-sm transition-shadow hover:shadow-md">
                           <CardContent className="p-3">
                             <div className="flex items-start justify-between gap-1 mb-2">
                               <p className="font-medium text-sm leading-tight">{o.title}</p>
@@ -464,7 +422,7 @@ export default function CRMOpportunities() {
               const stage = STAGES.find(s => s.value === o.stage);
               const isConverted = convertedOppIds.has(o.id);
               return (
-                <Card key={o.id} className="hover:shadow-sm transition-shadow">
+                <Card key={o.id} className="rounded-xl shadow-sm transition-shadow hover:shadow-md">
                   <CardContent className="p-4">
                     <div className="flex items-center gap-4">
                       <div className={`w-1.5 h-10 rounded-full shrink-0 ${stage?.color || 'bg-gray-400'}`} />
@@ -520,11 +478,10 @@ export default function CRMOpportunities() {
             })}
           </div>
         )}
-      </div>
 
       {/* Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className={`max-w-md ${BD_BUTTONS}`}>
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Opportunity' : 'New Opportunity'}</DialogTitle>
           </DialogHeader>
