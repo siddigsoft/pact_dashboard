@@ -42,6 +42,8 @@ export interface BdConfig {
   required: string[];
   /** Fields that must be filled when an expert is saved (ids from EXPERT_FIELDS). The name always is. */
   expert_required: string[];
+  /** People who see the BD Pipeline page and nothing else. */
+  only_users: string[];
 }
 
 /** Always required: the name to save a draft, the rest to send for Go/No-Go. */
@@ -129,6 +131,7 @@ export const DEFAULT_BD_CONFIG: BdConfig = {
   away: [],
   required: [],
   expert_required: [],
+  only_users: [],
 };
 
 /** Saved settings win; anything not saved yet takes the approved default. */
@@ -146,6 +149,7 @@ export function mergeBdConfig(saved: Partial<BdConfig> | null | undefined): BdCo
     away: s.away ?? [],
     required: s.required ?? [],
     expert_required: s.expert_required ?? [],
+    only_users: s.only_users ?? [],
   };
 }
 

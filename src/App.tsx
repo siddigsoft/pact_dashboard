@@ -243,6 +243,7 @@ const RecycleBin = lazy(() => import('./pages/RecycleBin'));
 
 // Components (keep these eagerly loaded as they're used immediately)
 import MainLayout from './components/MainLayout';
+import { useBdOnly } from './hooks/use-bd-only';
 import { PageAccessDenied } from './components/access/PageAccessDenied';
 import { Toaster } from './components/ui/toaster';
 import { Toaster as SonnerToaster } from './components/ui/sonner';
@@ -346,12 +347,17 @@ const PageRouteGuard = ({ children }: { children: React.ReactNode }) => {
   const { currentUser } = useAppContext();
   const { isSuperAdmin } = useAuthorization();
   const viewingAsSuperAdmin = isSuperAdmin();
+  const bdOnly = useBdOnly(viewingAsSuperAdmin ? undefined : currentUser?.id);
   const { data: currentAccessManifest, isLoading: isManifestLoading, isError: isManifestError } = useCurrentUserAccessManifest(
     !!currentUser?.id && !viewingAsSuperAdmin,
   );
 
   // SuperAdmin bypasses all page-level checks
   if (viewingAsSuperAdmin) return <>{children}</>;
+
+  // People limited to BD Pipeline are sent there from every other page
+  if (bdOnly === undefined && currentUser?.id) return null;
+  if (bdOnly) return location.pathname === '/bd-pipeline' ? <>{children}</> : <Navigate to="/bd-pipeline" replace />;
 
   const target = resolveRouteAccessTarget(
     location.pathname,

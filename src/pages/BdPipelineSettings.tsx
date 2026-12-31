@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, Asterisk, CalendarDays, Gavel, History, List, ListChecks, Plus, Save, Target, Trash2, UserCheck, Users, X, type LucideIcon } from 'lucide-react';
+import { Activity, Asterisk, CalendarDays, Gavel, History, List, ListChecks, Lock, Plus, Save, Target, Trash2, UserCheck, Users, X, type LucideIcon } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -238,6 +238,26 @@ export default function BdPipelineSettings({ onSaved }: { onSaved?: () => void }
           {manyPeople('bd_member')}
           {OWNER_ROLES.map(manyPeople)}
         </div>
+      </Section>
+
+      <Section title="BD Pipeline only" icon={Lock}
+        help="These people see the BD Pipeline page and nothing else: no menu and no other pages. Give each of them a role above, or they will not see any bids. Administrators are never limited. This limits screens, not what an account can read from the database.">
+        <select aria-label="Add a person to BD Pipeline only" className={`${selectClass} sm:w-80`} value=""
+          onChange={e => e.target.value && change({ only_users: [...config.only_users, e.target.value] })}>
+          <option value="">Add a person…</option>
+          {options(config.only_users)}
+        </select>
+        <div className="flex flex-wrap gap-1.5">
+          {config.only_users.map(id => (
+            <span key={id} className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs">
+              {nameOf(id)}{!members.some(m => m.user_id === id) && <span className="text-amber-700">(no BD role)</span>}
+              <button type="button" aria-label={`Remove ${nameOf(id)} from BD Pipeline only`} onClick={() => change({ only_users: config.only_users.filter(x => x !== id) })}>
+                <X className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">Sign-in link: <span className="select-all font-medium">{`${window.location.origin}/auth?redirect=%2Fbd-pipeline`}</span></p>
       </Section>
 
       <Section title="Approval rules" icon={Gavel} help="Leave the budget empty if budget should not require a second approval.">

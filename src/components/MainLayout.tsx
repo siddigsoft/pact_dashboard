@@ -17,6 +17,8 @@ import { NavBadgeCountsProvider } from "@/context/NavBadgeCountsContext";
 import { PageLoader } from "@/components/ui/page-loader";
 import { TourButton, HUB_SLUGS } from "@/components/onboarding/TourButton";
 import { resolveSlug } from "@/lib/page-roles";
+import { useBdOnly } from "@/hooks/use-bd-only";
+import { BdOnlyLayout } from "@/components/bd/BdOnlyLayout";
 
 interface MainLayoutContentProps {
   children?: React.ReactNode;
@@ -24,6 +26,7 @@ interface MainLayoutContentProps {
 
 const MainLayoutContent: React.FC<MainLayoutContentProps> = ({ children }) => {
   const { currentUser, authReady } = useAppContext();
+  const bdOnly = useBdOnly(currentUser?.id);
   useLiveDashboard();
   useDailyCoordinatorDigest();
   const navigate = useNavigate();
@@ -51,6 +54,7 @@ const MainLayoutContent: React.FC<MainLayoutContentProps> = ({ children }) => {
   }
 
   if (!currentUser) return null;
+  if (bdOnly) return <BdOnlyLayout />;
 
   return (
     <TooltipProvider>
